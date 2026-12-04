@@ -1,32 +1,27 @@
 <!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#101b20"><title>Yaseeni WhatsApp CRM</title>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#101b20"><title>Yaseeni WhatsApp CRM</title>
 <style>
-:root{color-scheme:dark;--bg:#0b141a;--panel:#111f27;--panel2:#172932;--line:#263b45;--muted:#91a4ad;--green:#20c879;--white:#eaf2f4}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--white);font:15px Inter,system-ui,-apple-system,Segoe UI,sans-serif}
-button,input{font:inherit}button{cursor:pointer}.app{min-height:100vh;display:grid;grid-template-columns:245px 1fr}
-.sidebar{background:#0e1a20;border-right:1px solid var(--line);padding:24px 16px;display:flex;flex-direction:column;gap:25px}
-.brand{display:flex;align-items:center;gap:11px;font-size:19px;font-weight:750}.logo{width:38px;height:38px;border-radius:13px;background:var(--green);display:grid;place-items:center;color:#062b1a;font-weight:900}
-.nav{display:grid;gap:7px}.nav button{border:0;background:transparent;color:#a8bac1;text-align:left;padding:12px;border-radius:10px}.nav button.active,.nav button:hover{background:#19332e;color:#75e3ad}.nav small{color:var(--muted);margin:8px 10px}
-.profile{margin-top:auto;border-top:1px solid var(--line);padding-top:17px;color:var(--muted);font-size:13px}
-main{padding:30px;min-width:0}.top{display:flex;justify-content:space-between;align-items:center;gap:15px;margin-bottom:26px}.top h1{font-size:25px;margin:0}.sub{color:var(--muted);margin-top:6px}.status{color:#78e5ae;background:#143529;border:1px solid #245b43;border-radius:30px;padding:8px 12px;font-size:12px}
-.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}.stat,.panel{background:var(--panel);border:1px solid var(--line);border-radius:15px}.stat{padding:18px}.stat label{color:var(--muted);font-size:13px}.stat strong{display:block;font-size:27px;margin-top:12px}
-.content{display:grid;grid-template-columns:1.5fr 1fr;gap:16px;margin-top:18px}.panel{padding:19px}.panel h2{font-size:16px;margin:0 0 16px}.empty{border:1px dashed #36505b;border-radius:12px;padding:35px 16px;text-align:center;color:var(--muted)}.empty b{display:block;color:var(--white);margin-bottom:7px}
-.quick{display:grid;gap:10px}.quick button{border:1px solid var(--line);background:var(--panel2);color:var(--white);padding:13px;border-radius:10px;text-align:left}.quick button:hover{border-color:var(--green)}
-footer{color:#637780;font-size:12px;margin-top:25px}
-@media(max-width:900px){.app{grid-template-columns:1fr}.sidebar{padding:12px 15px;position:sticky;top:0;z-index:2;border-right:0;border-bottom:1px solid var(--line)}.brand{font-size:16px}.nav{display:flex;overflow:auto;gap:4px}.nav small,.profile{display:none}.nav button{white-space:nowrap;padding:9px 11px}main{padding:20px 15px}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.content{grid-template-columns:1fr}}
-</style></head>
-<body><div class="app">
-<aside class="sidebar"><div class="brand"><div class="logo">Y</div><span>Yaseeni CRM</span></div>
-<nav class="nav"><small>WORKSPACE</small><button class="active">▦ &nbsp; Overview</button><button>▣ &nbsp; Inbox</button><button>♙ &nbsp; Contacts</button><button>◉ &nbsp; Broadcasts</button><button>⌁ &nbsp; Automations</button><small>MANAGE</small><button>♧ &nbsp; Team</button><button>⚙ &nbsp; Settings</button></nav>
-<div class="profile">Yaseeni WhatsApp CRM<br>Private workspace</div></aside>
-<main><div class="top"><div><h1>Overview</h1><div class="sub">Your WhatsApp customer workspace</div></div><div class="status">● CRM starter ready</div></div>
-<section class="stats"><div class="stat"><label>Total contacts</label><strong id="contacts">—</strong></div><div class="stat"><label>Open conversations</label><strong id="open">—</strong></div><div class="stat"><label>Messages today</label><strong id="messages">—</strong></div><div class="stat"><label>Team members</label><strong>—</strong></div></section>
-<section class="content"><div class="panel"><h2>Recent conversations</h2><div class="empty"><b>Your inbox will appear here</b>Connect your Meta WhatsApp Cloud API to receive customer messages.</div></div>
-<div class="panel"><h2>Quick actions</h2><div class="quick"><button>＋ &nbsp; Add a contact <span style="color:#91a4ad">— coming next</span></button><button>▣ &nbsp; Open shared inbox <span style="color:#91a4ad">— coming next</span></button><button>♧ &nbsp; Invite a team member <span style="color:#91a4ad">— coming next</span></button></div></div></section>
-<footer>Yaseeni WhatsApp CRM · Built on Cloudflare · Never store API secrets in frontend code.</footer></main></div>
+:root{color-scheme:dark;--bg:#0b141a;--panel:#111f27;--line:#263b45;--muted:#91a4ad;--green:#20c879;--white:#eaf2f4}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--white);font:15px system-ui,-apple-system,Segoe UI,sans-serif;min-height:100vh;display:grid;place-items:center;padding:18px}
+.card{width:min(100%,440px);background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:26px;box-shadow:0 18px 55px #0005}
+.logo{width:44px;height:44px;border-radius:14px;background:var(--green);display:grid;place-items:center;color:#062b1a;font-weight:900;font-size:22px}
+h1{font-size:23px;margin:16px 0 6px}.muted{color:var(--muted);line-height:1.5}.field{display:grid;gap:7px;margin:15px 0}label{color:#c4d1d5;font-size:13px}input{width:100%;padding:13px;border-radius:10px;border:1px solid var(--line);background:#0b171d;color:var(--white);font:inherit}button{width:100%;padding:13px;border:0;border-radius:10px;background:var(--green);color:#062b1a;font-weight:750;font:inherit;cursor:pointer;margin-top:10px}.secondary{background:#20343d;color:var(--white)}.error{color:#ff9d9d;min-height:22px;margin-top:10px;font-size:13px}.hidden{display:none!important}.stats{display:grid;grid-template-columns:repeat(2,1fr);gap:12px;margin-top:22px}.stat{padding:16px;border:1px solid var(--line);border-radius:12px}.stat small{color:var(--muted)}.stat strong{display:block;font-size:25px;margin-top:8px}
+</style></head><body>
+<section class="card" id="auth">
+<div class="logo">Y</div><h1>Yaseeni WhatsApp CRM</h1><p class="muted">Secure team workspace. Sign in with your admin account.</p>
+<div id="loginBox"><div class="field"><label>Username</label><input id="username" value="yaseeninoor" autocomplete="username"></div><div class="field"><label>Password</label><input id="password" type="password" autocomplete="current-password"></div><button id="login">Sign in</button></div>
+<div id="setupBox" class="hidden"><p class="muted">First-time owner setup. Create the owner account. Keep your setup token private.</p><div class="field"><label>One-time setup token</label><input id="setupToken" type="password" autocomplete="off"></div><div class="field"><label>Owner username</label><input id="setupUsername" value="yaseeninoor" readonly></div><div class="field"><label>Create password (12+ characters)</label><input id="setupPassword" type="password" autocomplete="new-password"></div><button id="setup">Create owner account</button></div>
+<button class="secondary" id="toggle">First time? Set up owner account</button><div class="error" id="error" role="status"></div>
+</section>
+<section class="card hidden" id="dashboard"><div class="logo">Y</div><h1>Welcome, <span id="who"></span></h1><p class="muted">Yaseeni CRM workspace</p><div class="stats"><div class="stat"><small>Total contacts</small><strong id="contacts">—</strong></div><div class="stat"><small>Open conversations</small><strong id="open">—</strong></div><div class="stat"><small>Messages today</small><strong id="messages">—</strong></div><div class="stat"><small>Team members</small><strong id="team">—</strong></div></div><button class="secondary" id="logout">Sign out</button></section>
 <script>
-(async()=>{const token=sessionStorage.getItem("crm_api_token");if(!token)return;try{const r=await fetch("/api/overview",{headers:{authorization:"Bearer "+token}});if(!r.ok)return;const d=await r.json();document.querySelector("#contacts").textContent=d.contacts;document.querySelector("#open").textContent=d.openConversations;document.querySelector("#messages").textContent=d.messagesToday}catch(e){console.info("CRM API not connected yet")}})();
+const $=id=>document.getElementById(id),err=m=>$("error").textContent=m;
+async function api(path,data){const r=await fetch(path,{method:data?"POST":"GET",headers:data?{"content-type":"application/json"}:{},body:data?JSON.stringify(data):undefined,credentials:"same-origin"});const d=await r.json().catch(()=>({error:"Unexpected server response"}));if(!r.ok)throw new Error(d.error||"Request failed");return d}
+function showDash(d){$("auth").classList.add("hidden");$("dashboard").classList.remove("hidden");$("who").textContent=d.username}
+async function refresh(){const me=await api("/api/auth/me");showDash(me);try{const d=await api("/api/overview");$("contacts").textContent=d.contacts;$("open").textContent=d.openConversations;$("messages").textContent=d.messagesToday;$("team").textContent=d.teamMembers}catch(e){}}
+$("login").onclick=async()=>{err("");try{const d=await api("/api/auth/login",{username:$("username").value,password:$("password").value});showDash(d);await refresh()}catch(e){err(e.message)}};
+$("setup").onclick=async()=>{err("");try{const d=await api("/api/auth/setup",{setupToken:$("setupToken").value,username:$("setupUsername").value,password:$("setupPassword").value});showDash(d);await refresh()}catch(e){err(e.message)}};
+$("toggle").onclick=()=>{$("loginBox").classList.toggle("hidden");$("setupBox").classList.toggle("hidden");$("toggle").textContent=$("setupBox").classList.contains("hidden")?"First time? Set up owner account":"Back to sign in";err("")};
+$("logout").onclick=async()=>{try{await api("/api/auth/logout",{})}finally{$("dashboard").classList.add("hidden");$("auth").classList.remove("hidden");$("password").value=""}};
+refresh().catch(()=>{});
 </script></body></html>
