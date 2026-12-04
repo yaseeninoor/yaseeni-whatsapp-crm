@@ -158,6 +158,24 @@ async function handle(request,env) {
       const {results}=await env.DB.prepare("SELECT id,name,phone,wa_id,opt_in_status,created_at FROM contacts ORDER BY COALESCE(name,phone,wa_id) LIMIT 250").all();
       return json({contacts:results});
     }
+    if(request.method==="POST"&&path.startsWith("/api/conversations/")&&path.endsWith("/send")){
+      if(!env.META_ACCESS_TOKEN||!env.META_PHONE_NUMBER_ID||!env.META_GRAPH_VERSION)return json({error:"WhatsApp API secrets missing. Configure META_ACCESS_TOKEN, META_PHONE_NUMBER_ID and META_GRAPH_VERSION in Cloudflare."},503);
+      const conversationId=decodeURIComponent(path.slice("/api/conversations/".length,-"/send".length));
+      let data;try{data=await request.json()}catch{return json({error:"Invalid JSON"},400)}
+      const body=String(data.text||"").trim();
+      if(!body||body.length>4096)return json({error:"Message must contain 1-4096 characters"},400);
+      const target=await env.DB.prepare("SELECT p.wa_id FROM conversations c JOIN contacts p ON p.id=c.contact_id WHERE c.id=?").bind(conversationId).first();
+      if(!target?.wa_id)return json({error:"Conversation or WhatsApp recipient not found"},404);
+      const graphUrl="https://graph.facebook.com/"+encodeURIComponent(env.META_GRAPH_VERSION)+"/"+encodeURIComponent(env.META_PHONE_NUMBER_ID)+"/messages";
+      const response=await fetch(graphUrl,{method:"POST",headers:{"authorization":"Bearer "+env.META_ACCESS_TOKEN,"content-type":"application/json"},body:JSON.stringify({messaging_product:"whatsapp",recipient_type:"individual",to:target.wa_id,type:"text",text:{preview_url:false,body}})});
+      const result=await response.json().catch(()=>({}));
+      if(!response.ok){console.error("WhatsApp send failed",response.status,result);return json({error:result.error?.message||"WhatsApp API rejected the message",metaCode:result.error?.code||null},502);}
+      const waMessageId=result.messages?.[0]?.id||null;
+      await env.DB.prepare("INSERT INTO messages(id,conversation_id,wa_message_id,direction,message_type,body,status,raw_json) VALUES(?,?,?,'outbound','text',?,'sent',?)")
+        .bind(id("msg"),conversationId,waMessageId,body,JSON.stringify(result)).run();
+      await env.DB.prepare("UPDATE conversations SET last_message_at=datetime('now'),updated_at=datetime('now'),status='open' WHERE id=?").bind(conversationId).run();
+      return json({ok:true,messageId:waMessageId});
+    }
     if(request.method==="GET"&&path.startsWith("/api/conversations/")&&path.endsWith("/messages")){
       const conversationId=decodeURIComponent(path.slice("/api/conversations/".length,-"/messages".length));
       const {results}=await env.DB.prepare("SELECT id,direction,message_type,body,status,created_at FROM messages WHERE conversation_id=? ORDER BY created_at ASC LIMIT 300").bind(conversationId).all();
