@@ -88,7 +88,7 @@ async function handle(request,env) {
       await env.DB.prepare("INSERT INTO admins(id,username,password_hash,password_salt,role) VALUES(?,?,?,?, 'owner')")
         .bind(id("adm"),username,hash,b64u(salt)).run();
       const session=await signSession({sub:username,role:"owner",exp:Date.now()+8*60*60*1000},env.CRM_SESSION_SECRET);
-      return json({ok:true,username,role:"owner"},{}, { "set-cookie":`crm_session=${session}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=28800` });
+      return json({ok:true,username,role:"owner"},200, { "set-cookie":`crm_session=${session}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=28800` });
     }
     if(request.method==="POST"&&path==="/api/auth/login"){
       if(!env.CRM_SESSION_SECRET)return json({error:"Session secret is not configured"},503);
