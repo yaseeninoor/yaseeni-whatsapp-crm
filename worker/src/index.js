@@ -8,13 +8,16 @@ const id = (prefix) => prefix + "_" + crypto.randomUUID();
 
 async function verifySignature(request, rawBody, appSecret) {
   const signature = request.headers.get("x-hub-signature-256") || "";
-  if (!signature.startsWith("sha256=") || !appSecret) return false;
-  const key = await crypto.subtle.importKey("raw", enc.encode(appSecret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  if (!signature.startsWith("sha256=")) return { ok: false, reason: "signature_header_missing_or_invalid" };
+  const secret = typeof appSecret === "string" ? appSecret.trim() : "";
+  if (!secret) return { ok: false, reason: "meta_app_secret_missing" };
+  const key = await crypto.subtle.importKey("raw", enc.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   const digest = await crypto.subtle.sign("HMAC", key, enc.encode(rawBody));
   const expected = "sha256=" + hex(digest);
-  if (signature.length !== expected.length) return false;
-  let mismatch = 0; for (let i=0;i<signature.length;i++) mismatch |= signature.charCodeAt(i)^expected.charCodeAt(i);
-  return mismatch === 0;
+  if (signature.length !== expected.length) return { ok: false, reason: "signature_length_mismatch" };
+  let mismatch = 0;
+  for (let i = 0; i < signature.length; i++) mismatch |= signature.charCodeAt(i) ^ expected.charCodeAt(i);
+  return mismatch === 0 ? { ok: true, reason: "verified" } : { ok: false, reason: "signature_mismatch" };
 }
 async function ensureAuth(env) {
   await env.DB.prepare(`CREATE TABLE IF NOT EXISTS admins (
@@ -74,7 +77,11 @@ async function handle(request,env) {
   }
   if(request.method==="POST"&&path==="/webhook"){
     const raw=await request.text();
-    if(!await verifySignature(request,raw,env.META_APP_SECRET))return new Response("Invalid signature",{status:401});
+    const verification = await verifySignature(request,raw,env.META_APP_SECRET);
+    if(!verification.ok){
+      console.error("Meta webhook signature rejected",JSON.stringify({reason:verification.reason,appSecretConfigured:Boolean(env.META_APP_SECRET),signatureHeaderPresent:Boolean(request.headers.get("x-hub-signature-256"))}));
+      return new Response("Invalid signature",{status:401});
+    }
     let payload;try{payload=JSON.parse(raw)}catch{return new Response("Invalid JSON",{status:400})}
 
     // Accept both Meta's standard WhatsApp envelope and the direct field/value
