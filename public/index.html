@@ -115,6 +115,7 @@ async function loadThread(id,name,insideRefresh=false){
  pane.append(el("div","inbox-status","Replies outside WhatsApp's 24-hour customer service window require an approved template."));
 }
 let inboxAutoRefresh=null;
+let previousUnreadTotal=0;
 function startInboxAutoRefresh(){
  if(inboxAutoRefresh)clearInterval(inboxAutoRefresh);
  inboxAutoRefresh=setInterval(async()=>{
@@ -123,6 +124,13 @@ function startInboxAutoRefresh(){
   const composerInput=host.querySelector(".composer textarea");
   const draft=composerInput?composerInput.value:"";
   try{
+   const snapshot=await api("/api/conversations");
+   const unread=(snapshot.conversations||[]).reduce((n,c)=>n+Number(c.unread_count||0),0);
+   if(unread>previousUnreadTotal&&previousUnreadTotal>0){
+    try{if("Notification" in window&&Notification.permission==="granted")new Notification("New WhatsApp message",{body:"A customer message is waiting."})}catch{}
+    try{const C=window.AudioContext||window.webkitAudioContext;if(C){const c=new C(),o=c.createOscillator(),g=c.createGain();o.connect(g);g.connect(c.destination);o.frequency.value=880;g.gain.value=.035;o.start();o.stop(c.currentTime+.15)}}catch{}
+   }
+   previousUnreadTotal=unread;
    await loadInbox(true);
    const refreshedInput=host.querySelector(".composer textarea");
    if(refreshedInput){refreshedInput.value=draft}
