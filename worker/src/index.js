@@ -23,6 +23,14 @@ async function ensureAuth(env) {
     is_active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL
   )`).run();
 }
+async function ensureCrmFeatures(env) {
+  await env.DB.batch([
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS conversation_meta (conversation_id TEXT PRIMARY KEY, assigned_to TEXT, tags_json TEXT NOT NULL DEFAULT '[]', updated_at TEXT NOT NULL DEFAULT (datetime('now')) )"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS conversation_notes (id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL, admin_username TEXT NOT NULL, note TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')) )"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS quick_replies (id TEXT PRIMARY KEY, title TEXT NOT NULL, body TEXT NOT NULL, created_by TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')) )")
+  ]);
+}
+
 async function passwordHash(password, salt) {
   const material = await crypto.subtle.importKey("raw", enc.encode(password), "PBKDF2", false, ["deriveBits"]);
   const bits = await crypto.subtle.deriveBits({ name:"PBKDF2", salt, iterations:100000, hash:"SHA-256" }, material, 256);
@@ -126,6 +134,47 @@ async function handle(request,env) {
   if(path.startsWith("/api/")){
     const session=await readSession(request,env);
     if(!session)return json({error:"Unauthorized"},401);
+    await ensureCrmFeatures(env);
+    if(request.method==="GET"&&path==="/api/analytics"){
+      const [daily,byAdmin,tags]=await Promise.all([
+        env.DB.prepare("SELECT date(created_at) AS day,COUNT(*) AS total FROM messages WHERE created_at>=datetime('now','-6 days') GROUP BY date(created_at) ORDER BY day").all(),
+        env.DB.prepare("SELECT assigned_to,COUNT(*) AS total FROM conversation_meta WHERE assigned_to IS NOT NULL GROUP BY assigned_to ORDER BY total DESC").all(),
+        env.DB.prepare("SELECT tags_json FROM conversation_meta").all()
+      ]);
+      const tagCounts={};for(const row of tags.results||[]){try{for(const tag of JSON.parse(row.tags_json||"[]"))tagCounts[tag]=(tagCounts[tag]||0)+1}catch{}}
+      return json({daily:daily.results||[],byAdmin:byAdmin.results||[],tags:tagCounts});
+    }
+    if(request.method==="GET"&&path==="/api/quick-replies"){
+      const {results}=await env.DB.prepare("SELECT id,title,body,created_by,created_at FROM quick_replies ORDER BY title LIMIT 100").all();return json({quickReplies:results});
+    }
+    if(request.method==="POST"&&path==="/api/quick-replies"){
+      let data;try{data=await request.json()}catch{return json({error:"Invalid JSON"},400)}
+      const title=String(data.title||"").trim().slice(0,60),body=String(data.body||"").trim().slice(0,4096);
+      if(!title||!body)return json({error:"Title and reply text are required"},400);
+      await env.DB.prepare("INSERT INTO quick_replies(id,title,body,created_by) VALUES(?,?,?,?)").bind(id("qr"),title,body,session.sub).run();return json({ok:true});
+    }
+    if(path.startsWith("/api/conversations/")&&path.endsWith("/meta")){
+      const cid=decodeURIComponent(path.slice("/api/conversations/".length,-"/meta".length));
+      if(request.method==="GET"){
+        const meta=await env.DB.prepare("SELECT conversation_id,assigned_to,tags_json,updated_at FROM conversation_meta WHERE conversation_id=?").bind(cid).first();
+        const notes=await env.DB.prepare("SELECT id,admin_username,note,created_at FROM conversation_notes WHERE conversation_id=? ORDER BY created_at DESC LIMIT 50").bind(cid).all();
+        const admins=await env.DB.prepare("SELECT username FROM admins WHERE is_active=1 ORDER BY username").all();
+        return json({meta:meta||{conversation_id:cid,assigned_to:null,tags_json:"[]"},notes:notes.results||[],admins:admins.results||[]});
+      }
+      if(request.method==="PATCH"){
+        let data;try{data=await request.json()}catch{return json({error:"Invalid JSON"},400)}
+        const current=await env.DB.prepare("SELECT assigned_to,tags_json FROM conversation_meta WHERE conversation_id=?").bind(cid).first();
+        let assigned=current?.assigned_to??null,tags=[];try{tags=JSON.parse(current?.tags_json||"[]")}catch{}
+        if(Object.hasOwn(data,"assignedTo")){assigned=data.assignedTo?String(data.assignedTo):null;if(assigned){const a=await env.DB.prepare("SELECT username FROM admins WHERE username=? AND is_active=1").bind(assigned).first();if(!a)return json({error:"Active admin not found"},400)}}
+        if(Object.hasOwn(data,"tags")){if(!Array.isArray(data.tags))return json({error:"Tags must be a list"},400);tags=[...new Set(data.tags.map(x=>String(x).trim()).filter(Boolean))].slice(0,12)}
+        await env.DB.prepare("INSERT INTO conversation_meta(conversation_id,assigned_to,tags_json,updated_at) VALUES(?,?,?,datetime('now')) ON CONFLICT(conversation_id) DO UPDATE SET assigned_to=excluded.assigned_to,tags_json=excluded.tags_json,updated_at=datetime('now')").bind(cid,assigned,JSON.stringify(tags)).run();return json({ok:true,assignedTo:assigned,tags});
+      }
+    }
+    if(path.startsWith("/api/conversations/")&&path.endsWith("/notes")&&request.method==="POST"){
+      const cid=decodeURIComponent(path.slice("/api/conversations/".length,-"/notes".length));let data;try{data=await request.json()}catch{return json({error:"Invalid JSON"},400)}
+      const note=String(data.note||"").trim().slice(0,2000);if(!note)return json({error:"Note cannot be empty"},400);
+      await env.DB.prepare("INSERT INTO conversation_notes(id,conversation_id,admin_username,note) VALUES(?,?,?,?)").bind(id("note"),cid,session.sub,note).run();return json({ok:true});
+    }
     if(request.method==="GET"&&path==="/api/overview"){
       const [contacts,conversations,messages,admins]=await Promise.all([
         env.DB.prepare("SELECT COUNT(*) AS total FROM contacts").first(),
