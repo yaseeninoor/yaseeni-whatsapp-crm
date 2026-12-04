@@ -2,6 +2,16 @@ name = "yaseenis-whatsapp-ai"
 main = "src/index.js"
 compatibility_date = "2026-12-04"
 
+[vars]
+META_GRAPH_VERSION = "v27.0"
+
+[observability]
+[observability.logs]
+enabled = true
+
+[observability.issues]
+enabled = false
+
 [assets]
 directory = "../public"
 binding = "ASSETS"
