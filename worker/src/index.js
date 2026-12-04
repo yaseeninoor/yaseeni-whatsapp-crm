@@ -25,7 +25,7 @@ async function ensureAuth(env) {
 }
 async function passwordHash(password, salt) {
   const material = await crypto.subtle.importKey("raw", enc.encode(password), "PBKDF2", false, ["deriveBits"]);
-  const bits = await crypto.subtle.deriveBits({ name:"PBKDF2", salt, iterations:180000, hash:"SHA-256" }, material, 256);
+  const bits = await crypto.subtle.deriveBits({ name:"PBKDF2", salt, iterations:100000, hash:"SHA-256" }, material, 256);
   return b64u(bits);
 }
 async function signSession(payload, secret) {
