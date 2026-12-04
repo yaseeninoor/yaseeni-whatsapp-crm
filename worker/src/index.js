@@ -1,135 +1,130 @@
-const json = (data, status = 200) =>
-  new Response(JSON.stringify(data), {
-    status,
-    headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
-  });
-
+const json = (data, status = 200, headers = {}) =>
+  new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...headers } });
+const enc = new TextEncoder();
+const b64u = (bytes) => btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/=/g,"").replace(/\\+/g,"-").replace(/\\//g,"_");
+const unb64u = (s) => Uint8Array.from(atob(s.replace(/-/g,"+").replace(/_/g,"/")+"=".repeat((4-s.length%4)%4)), c=>c.charCodeAt(0));
 const hex = (buffer) => [...new Uint8Array(buffer)].map((b) => b.toString(16).padStart(2, "0")).join("");
+const id = (prefix) => prefix + "_" + crypto.randomUUID();
 
 async function verifySignature(request, rawBody, appSecret) {
   const signature = request.headers.get("x-hub-signature-256") || "";
   if (!signature.startsWith("sha256=") || !appSecret) return false;
-  const key = await crypto.subtle.importKey(
-    "raw",
-    new TextEncoder().encode(appSecret),
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["sign"]
-  );
-  const digest = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(rawBody));
+  const key = await crypto.subtle.importKey("raw", enc.encode(appSecret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const digest = await crypto.subtle.sign("HMAC", key, enc.encode(rawBody));
   const expected = "sha256=" + hex(digest);
   if (signature.length !== expected.length) return false;
-  let mismatch = 0;
-  for (let i = 0; i < signature.length; i++) mismatch |= signature.charCodeAt(i) ^ expected.charCodeAt(i);
+  let mismatch = 0; for (let i=0;i<signature.length;i++) mismatch |= signature.charCodeAt(i)^expected.charCodeAt(i);
   return mismatch === 0;
 }
-
-function id(prefix) {
-  return prefix + "_" + crypto.randomUUID();
+async function ensureAuth(env) {
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS admins (
+    id TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE, password_hash TEXT NOT NULL,
+    password_salt TEXT NOT NULL, role TEXT NOT NULL DEFAULT 'admin',
+    is_active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  )`).run();
 }
-
+async function passwordHash(password, salt) {
+  const material = await crypto.subtle.importKey("raw", enc.encode(password), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits({ name:"PBKDF2", salt, iterations:180000, hash:"SHA-256" }, material, 256);
+  return b64u(bits);
+}
+async function signSession(payload, secret) {
+  const body = b64u(enc.encode(JSON.stringify(payload)));
+  const key = await crypto.subtle.importKey("raw", enc.encode(secret), {name:"HMAC",hash:"SHA-256"}, false, ["sign"]);
+  const sig = await crypto.subtle.sign("HMAC", key, enc.encode(body));
+  return body + "." + b64u(sig);
+}
+async function readSession(request, env) {
+  if (!env.CRM_SESSION_SECRET) return null;
+  const cookie = request.headers.get("cookie") || "";
+  const token = cookie.split(";").map(x=>x.trim()).find(x=>x.startsWith("crm_session="))?.slice(12);
+  if (!token) return null;
+  const [body, signature] = token.split(".");
+  if (!body || !signature) return null;
+  const key = await crypto.subtle.importKey("raw", enc.encode(env.CRM_SESSION_SECRET), {name:"HMAC",hash:"SHA-256"}, false, ["verify"]);
+  let ok=false; try { ok=await crypto.subtle.verify("HMAC",key,unb64u(signature),enc.encode(body)); } catch {}
+  if (!ok) return null;
+  try { const p=JSON.parse(new TextDecoder().decode(unb64u(body))); return p.exp>Date.now()?p:null; } catch { return null; }
+}
 async function saveIncomingMessage(env, value) {
-  const from = value.from;
-  const messageId = value.id;
-  if (!from || !messageId) return;
-  const contactId = "wa_" + from;
-  const conversationId = "conv_" + from;
-
-  await env.DB.prepare(
-    `INSERT INTO contacts (id, wa_id, phone, name)
-     VALUES (?, ?, ?, ?)
-     ON CONFLICT(wa_id) DO UPDATE SET updated_at = datetime('now')`
-  ).bind(contactId, from, from, value.contacts?.[0]?.profile?.name || null).run();
-
-  await env.DB.prepare(
-    `INSERT INTO conversations (id, contact_id, last_message_at)
-     VALUES (?, ?, datetime('now'))
-     ON CONFLICT(id) DO UPDATE SET last_message_at = datetime('now'), updated_at = datetime('now'), unread_count = unread_count + 1`
-  ).bind(conversationId, contactId).run();
-
-  const text = value.text?.body || value.button?.text || value.interactive?.button_reply?.title || value.interactive?.list_reply?.title || null;
-  await env.DB.prepare(
-    `INSERT OR IGNORE INTO messages (id, conversation_id, wa_message_id, direction, message_type, body, raw_json)
-     VALUES (?, ?, ?, 'inbound', ?, ?, ?)`
-  ).bind(id("msg"), conversationId, messageId, value.type || "unknown", text, JSON.stringify(value)).run();
+  const from=value.from, messageId=value.id; if(!from||!messageId)return;
+  const contactId="wa_"+from, conversationId="conv_"+from;
+  await env.DB.prepare(`INSERT INTO contacts (id,wa_id,phone,name) VALUES (?,?,?,?)
+    ON CONFLICT(wa_id) DO UPDATE SET updated_at=datetime('now'), name=COALESCE(excluded.name,contacts.name)`)
+    .bind(contactId,from,from,value.contacts?.[0]?.profile?.name||null).run();
+  await env.DB.prepare(`INSERT INTO conversations (id,contact_id,last_message_at) VALUES (?,?,datetime('now'))
+    ON CONFLICT(id) DO UPDATE SET last_message_at=datetime('now'),updated_at=datetime('now'),unread_count=unread_count+1`).bind(conversationId,contactId).run();
+  const body=value.text?.body||value.button?.text||value.interactive?.button_reply?.title||value.interactive?.list_reply?.title||null;
+  await env.DB.prepare(`INSERT OR IGNORE INTO messages (id,conversation_id,wa_message_id,direction,message_type,body,raw_json)
+    VALUES (?,?,?,'inbound',?,?,?)`).bind(id("msg"),conversationId,messageId,value.type||"unknown",body,JSON.stringify(value)).run();
 }
-
-async function handleWebhook(request, env) {
-  const url = new URL(request.url);
-  if (request.method === "GET" && url.pathname === "/webhook") {
-    const mode = url.searchParams.get("hub.mode");
-    const token = url.searchParams.get("hub.verify_token");
-    const challenge = url.searchParams.get("hub.challenge");
-    if (mode === "subscribe" && token && token === env.META_VERIFY_TOKEN) {
-      return new Response(challenge || "", { status: 200, headers: { "content-type": "text/plain" } });
-    }
-    return new Response("Webhook verification failed", { status: 403 });
+async function handle(request,env) {
+  const url=new URL(request.url), path=url.pathname;
+  if(request.method==="GET"&&path==="/webhook"){
+    const mode=url.searchParams.get("hub.mode"),token=url.searchParams.get("hub.verify_token"),challenge=url.searchParams.get("hub.challenge");
+    return mode==="subscribe"&&token&&token===env.META_VERIFY_TOKEN?new Response(challenge||"",{headers:{"content-type":"text/plain"}}):new Response("Webhook verification failed",{status:403});
   }
-
-  if (request.method === "POST" && url.pathname === "/webhook") {
-    const raw = await request.text();
-    const valid = await verifySignature(request, raw, env.META_APP_SECRET);
-    if (!valid) return new Response("Invalid signature", { status: 401 });
-
-    let payload;
-    try { payload = JSON.parse(raw); } catch { return new Response("Invalid JSON", { status: 400 }); }
-
-    if (payload.object === "whatsapp_business_account") {
-      for (const entry of payload.entry || []) {
-        for (const change of entry.changes || []) {
-          const value = change.value || {};
-          for (const message of value.messages || []) {
-            await saveIncomingMessage(env, { ...message, contacts: value.contacts });
-          }
-          for (const status of value.statuses || []) {
-            if (status.id) {
-              await env.DB.prepare("UPDATE messages SET status = ? WHERE wa_message_id = ?")
-                .bind(status.status || "unknown", status.id).run();
-            }
-          }
-        }
-      }
+  if(request.method==="POST"&&path==="/webhook"){
+    const raw=await request.text(); if(!await verifySignature(request,raw,env.META_APP_SECRET))return new Response("Invalid signature",{status:401});
+    let payload;try{payload=JSON.parse(raw)}catch{return new Response("Invalid JSON",{status:400})}
+    if(payload.object==="whatsapp_business_account")for(const entry of payload.entry||[])for(const change of entry.changes||[]){
+      const value=change.value||{};for(const message of value.messages||[])await saveIncomingMessage(env,{...message,contacts:value.contacts});
+      for(const status of value.statuses||[])if(status.id)await env.DB.prepare("UPDATE messages SET status=? WHERE wa_message_id=?").bind(status.status||"unknown",status.id).run();
     }
-    return new Response("EVENT_RECEIVED", { status: 200 });
+    return new Response("EVENT_RECEIVED");
   }
-
-  if (url.pathname === "/health") return json({ ok: true, service: "yaseeni-whatsapp-crm" });
-
-  if (url.pathname.startsWith("/api/")) {
-    const supplied = request.headers.get("authorization") || "";
-    if (!env.CRM_API_TOKEN || supplied !== "Bearer " + env.CRM_API_TOKEN) {
-      return json({ error: "Unauthorized" }, 401);
+  if(path==="/health")return json({ok:true,service:"yaseeni-whatsapp-crm"});
+  if(path.startsWith("/api/auth/")){
+    await ensureAuth(env);
+    if(request.method==="POST"&&path==="/api/auth/setup"){
+      if(!env.CRM_SETUP_TOKEN||!env.CRM_SESSION_SECRET)return json({error:"Setup secrets are not configured"},503);
+      let data;try{data=await request.json()}catch{return json({error:"Invalid JSON"},400)}
+      if(data.setupToken!==env.CRM_SETUP_TOKEN)return json({error:"Invalid setup token"},403);
+      const count=await env.DB.prepare("SELECT COUNT(*) AS n FROM admins").first();
+      if(count.n>0)return json({error:"Owner account already created"},409);
+      const username=String(data.username||"").trim().toLowerCase(),password=String(data.password||"");
+      if(username!=="yaseeninoor"||password.length<12)return json({error:"Use username yaseeninoor and a password of at least 12 characters"},400);
+      const salt=crypto.getRandomValues(new Uint8Array(16)),hash=await passwordHash(password,salt);
+      await env.DB.prepare("INSERT INTO admins(id,username,password_hash,password_salt,role) VALUES(?,?,?,?, 'owner')")
+        .bind(id("adm"),username,hash,b64u(salt)).run();
+      const session=await signSession({sub:username,role:"owner",exp:Date.now()+8*60*60*1000},env.CRM_SESSION_SECRET);
+      return json({ok:true,username,role:"owner"},{}, { "set-cookie":`crm_session=${session}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=28800` });
     }
-    if (request.method === "GET" && url.pathname === "/api/overview") {
-      const [contacts, conversations, messages] = await Promise.all([
+    if(request.method==="POST"&&path==="/api/auth/login"){
+      if(!env.CRM_SESSION_SECRET)return json({error:"Session secret is not configured"},503);
+      let data;try{data=await request.json()}catch{return json({error:"Invalid JSON"},400)}
+      const username=String(data.username||"").trim().toLowerCase(),password=String(data.password||"");
+      const admin=await env.DB.prepare("SELECT * FROM admins WHERE username=? AND is_active=1").bind(username).first();
+      if(!admin)return json({error:"Invalid username or password"},401);
+      const hash=await passwordHash(password,unb64u(admin.password_salt));
+      if(hash!==admin.password_hash)return json({error:"Invalid username or password"},401);
+      const session=await signSession({sub:admin.username,role:admin.role,exp:Date.now()+8*60*60*1000},env.CRM_SESSION_SECRET);
+      return json({ok:true,username:admin.username,role:admin.role},200,{"set-cookie":`crm_session=${session}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=28800`});
+    }
+    if(request.method==="POST"&&path==="/api/auth/logout")return json({ok:true},200,{"set-cookie":"crm_session=; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=0"});
+    if(request.method==="GET"&&path==="/api/auth/me"){const s=await readSession(request,env);return s?json({authenticated:true,username:s.sub,role:s.role}):json({authenticated:false},401);}
+  }
+  if(path.startsWith("/api/")){
+    const session=await readSession(request,env);
+    if(!session)return json({error:"Unauthorized"},401);
+    if(request.method==="GET"&&path==="/api/overview"){
+      const [contacts,conversations,messages,admins]=await Promise.all([
         env.DB.prepare("SELECT COUNT(*) AS total FROM contacts").first(),
-        env.DB.prepare("SELECT COUNT(*) AS total FROM conversations WHERE status = 'open'").first(),
-        env.DB.prepare("SELECT COUNT(*) AS total FROM messages WHERE date(created_at) = date('now')").first(),
+        env.DB.prepare("SELECT COUNT(*) AS total FROM conversations WHERE status='open'").first(),
+        env.DB.prepare("SELECT COUNT(*) AS total FROM messages WHERE date(created_at)=date('now')").first(),
+        env.DB.prepare("SELECT COUNT(*) AS total FROM admins WHERE is_active=1").first()
       ]);
-      return json({ contacts: contacts.total, openConversations: conversations.total, messagesToday: messages.total });
+      return json({contacts:contacts.total,openConversations:conversations.total,messagesToday:messages.total,teamMembers:admins.total});
     }
-    if (request.method === "GET" && url.pathname === "/api/conversations") {
-      const { results } = await env.DB.prepare(
-        `SELECT c.id, c.status, c.unread_count, c.last_message_at, p.name, p.phone,
-          (SELECT body FROM messages m WHERE m.conversation_id = c.id ORDER BY m.created_at DESC LIMIT 1) AS last_message
-         FROM conversations c JOIN contacts p ON p.id = c.contact_id
-         ORDER BY COALESCE(c.last_message_at, c.updated_at) DESC LIMIT 100`
-      ).all();
-      return json({ conversations: results });
+    if(request.method==="GET"&&path==="/api/conversations"){
+      const {results}=await env.DB.prepare(`SELECT c.id,c.status,c.unread_count,c.last_message_at,p.name,p.phone,
+        (SELECT body FROM messages m WHERE m.conversation_id=c.id ORDER BY m.created_at DESC LIMIT 1) AS last_message
+        FROM conversations c JOIN contacts p ON p.id=c.contact_id ORDER BY COALESCE(c.last_message_at,c.updated_at) DESC LIMIT 100`).all();
+      return json({conversations:results});
     }
-    return json({ error: "Not found" }, 404);
+    return json({error:"Not found"},404);
   }
-
-  if (request.method === "GET" && env.ASSETS) return env.ASSETS.fetch(request);
-  return json({ service: "Yaseeni WhatsApp CRM", status: "ready" });
+  if(request.method==="GET"&&env.ASSETS)return env.ASSETS.fetch(request);
+  return json({service:"Yaseeni WhatsApp CRM",status:"ready"});
 }
-
-export default {
-  async fetch(request, env) {
-    try { return await handleWebhook(request, env); }
-    catch (error) {
-      console.error("CRM request failed", error);
-      return json({ error: "Internal server error" }, 500);
-    }
-  },
-};
+export default { async fetch(request,env){try{return await handle(request,env)}catch(error){console.error("CRM request failed",error);return json({error:"Internal server error"},500)}} };
