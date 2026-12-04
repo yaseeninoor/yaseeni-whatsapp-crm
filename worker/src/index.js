@@ -154,6 +154,16 @@ async function handle(request,env) {
       }
       return json({error:"Not found"},404);
     }
+    if(request.method==="GET"&&path==="/api/contacts"){
+      const {results}=await env.DB.prepare("SELECT id,name,phone,wa_id,opt_in_status,created_at FROM contacts ORDER BY COALESCE(name,phone,wa_id) LIMIT 250").all();
+      return json({contacts:results});
+    }
+    if(request.method==="GET"&&path.startsWith("/api/conversations/")&&path.endsWith("/messages")){
+      const conversationId=decodeURIComponent(path.slice("/api/conversations/".length,-"/messages".length));
+      const {results}=await env.DB.prepare("SELECT id,direction,message_type,body,status,created_at FROM messages WHERE conversation_id=? ORDER BY created_at ASC LIMIT 300").bind(conversationId).all();
+      await env.DB.prepare("UPDATE conversations SET unread_count=0 WHERE id=?").bind(conversationId).run();
+      return json({messages:results});
+    }
     if(request.method==="GET"&&path==="/api/conversations"){
       const {results}=await env.DB.prepare(`SELECT c.id,c.status,c.unread_count,c.last_message_at,p.name,p.phone,
         (SELECT body FROM messages m WHERE m.conversation_id=c.id ORDER BY m.created_at DESC LIMIT 1) AS last_message
