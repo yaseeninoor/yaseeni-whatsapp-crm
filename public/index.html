@@ -19,6 +19,7 @@ button{padding:11px 14px;border:0;border-radius:10px;background:var(--green);col
 .chat-pane{min-width:0;display:flex;flex-direction:column}.chat-empty{display:grid;place-items:center;text-align:center;padding:30px;min-height:500px;color:var(--muted)}.chat-top{padding:13px 16px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px}.chat-top strong{display:block}.chat-top small{color:var(--muted)}.chat-messages{padding:18px;display:flex;flex-direction:column;gap:10px;flex:1;min-height:320px;max-height:470px;overflow:auto;background:radial-gradient(ellipse at center,#12242b 0%,#0b171d 80%)}
 .bubble{max-width:min(78%,480px);padding:10px 12px;border-radius:13px;line-height:1.45;overflow-wrap:anywhere}.bubble.in{align-self:flex-start;background:#203943;border-top-left-radius:4px}.bubble.out{align-self:flex-end;background:#075e45;border-top-right-radius:4px}.bubble-body{white-space:pre-wrap}.bubble-foot{font-size:10px;color:#c0d2d0;margin-top:5px;text-align:right}
 .composer{padding:12px;border-top:1px solid var(--line);display:flex;gap:9px;align-items:flex-end}.composer textarea{flex:1;min-width:0;resize:vertical;min-height:44px;max-height:120px;padding:12px;border-radius:12px;border:1px solid var(--line);background:#14252d;color:var(--white);font:inherit}.composer button{min-height:44px}.inbox-status{padding:8px 14px;color:var(--muted);font-size:12px;border-top:1px solid var(--line)}
+.crm-tools{display:flex;gap:8px;flex-wrap:wrap;padding:10px 12px;border-top:1px solid var(--line)}.crm-tools select,.crm-field input,.crm-field select,.crm-field textarea{background:#14252d;color:var(--white);border:1px solid var(--line);border-radius:9px;padding:9px;font:inherit;max-width:100%}.crm-panel{padding:12px;border-top:1px solid var(--line);display:grid;gap:10px}.crm-field{display:grid;gap:7px}.crm-field label{font-weight:700}.crm-field button{justify-self:start}.crm-notes{display:grid;gap:7px}.crm-note{padding:9px;background:#14252d;border-radius:9px}.crm-note p{margin:5px 0 0;white-space:pre-wrap}.crm-note small{color:var(--muted)}
 @media(max-width:700px){.inbox-shell{grid-template-columns:1fr;min-height:0}.inbox-list{border-right:0}.chat-list{max-height:300px}.chat-pane{min-height:520px}.chat-messages{max-height:none;min-height:350px}.chat-row{padding:11px}.bubble{max-width:88%}}
 </style></head><body>
 <section class="card auth" id="auth">
@@ -83,7 +84,35 @@ async function loadThread(id,name,insideRefresh=false){
  const composer=el("form","composer"),input=el("textarea","");input.rows=1;input.maxLength=4096;input.placeholder="Type a message…";input.setAttribute("aria-label","Message");
  const send=el("button","","Send");send.type="submit";composer.append(input,send);
  composer.addEventListener("submit",async ev=>{ev.preventDefault();const text=input.value.trim();if(!text)return;send.disabled=true;send.textContent="Sending…";try{await api("/api/conversations/"+encodeURIComponent(id)+"/send",{text});input.value="";await loadThread(id,name,true)}catch(e){alert(e.message)}finally{send.disabled=false;send.textContent="Send"}});
- pane.append(composer);pane.append(el("div","inbox-status","Replies outside WhatsApp's 24-hour customer service window require an approved template."));
+ pane.append(composer);
+ const toolsBar=el("div","crm-tools");
+ const quick=el("select","");quick.setAttribute("aria-label","Quick replies");quick.innerHTML='<option value="">Quick replies…</option>';
+ try{const qd=await api("/api/quick-replies");(qd.quickReplies||[]).forEach(q=>{const o=document.createElement("option");o.value=q.body;o.textContent=q.title;quick.append(o)})}catch{}
+ quick.onchange=()=>{if(quick.value){input.value+=(input.value?"\n":"")+quick.value;input.focus();quick.value=""}};
+ const saveQuick=el("button","secondary small","+ Quick reply");saveQuick.type="button";saveQuick.onclick=async()=>{const title=prompt("Quick reply title");if(!title)return;const body=prompt("Reply message");if(!body)return;try{await api("/api/quick-replies",{title,body});alert("Quick reply saved");}catch(e){alert(e.message)}};
+ toolsBar.append(quick,saveQuick);pane.append(toolsBar);
+ const crmPanel=el("div","crm-panel");
+ try{
+  const md=await api("/api/conversations/"+encodeURIComponent(id)+"/meta");
+  const assignment=el("div","crm-field"),alabel=el("label","","Assigned admin");
+  const select=el("select","");const none=document.createElement("option");none.value="";none.textContent="Unassigned";select.append(none);
+  (md.admins||[]).forEach(a=>{const o=document.createElement("option");o.value=a.username;o.textContent=a.username;select.append(o)});
+  select.value=md.meta?.assigned_to||"";select.onchange=async()=>{try{await api("/api/conversations/"+encodeURIComponent(id)+"/meta",{assignedTo:select.value},"PATCH")}catch(e){alert(e.message)}};
+  assignment.append(alabel,select);
+  const tagWrap=el("div","crm-field"),tagLabel=el("label","","Customer tags");
+  const tagInput=el("input","");tagInput.placeholder="New, VIP, Follow-up, Completed…";
+  const currentTags=(()=>{try{return JSON.parse(md.meta?.tags_json||"[]")}catch{return []}})();
+  tagInput.value=currentTags.join(", ");const saveTags=el("button","secondary small","Save tags");saveTags.type="button";saveTags.onclick=async()=>{const tags=tagInput.value.split(",").map(x=>x.trim()).filter(Boolean);try{await api("/api/conversations/"+encodeURIComponent(id)+"/meta",{tags},"PATCH");alert("Tags saved")}catch(e){alert(e.message)}};
+  tagWrap.append(tagLabel,tagInput,saveTags);
+  const noteWrap=el("div","crm-field"),noteLabel=el("label","","Internal notes (only your team)");
+  const noteInput=el("textarea","");noteInput.rows=2;noteInput.placeholder="Add an internal customer note…";
+  const saveNote=el("button","secondary small","Save note");saveNote.type="button";saveNote.onclick=async()=>{if(!noteInput.value.trim())return;try{await api("/api/conversations/"+encodeURIComponent(id)+"/notes",{note:noteInput.value});noteInput.value="";alert("Internal note saved")}catch(e){alert(e.message)}};
+  noteWrap.append(noteLabel,noteInput,saveNote);
+  const notes=el("div","crm-notes");(md.notes||[]).forEach(n=>{const item=el("div","crm-note");item.append(el("strong","",n.admin_username),el("small",""," · "+shortTime(n.created_at)),el("p","",n.note));notes.append(item)});
+  crmPanel.append(assignment,tagWrap,noteWrap,notes);
+ }catch(e){crmPanel.append(el("p","error","CRM tools: "+e.message))}
+ pane.append(crmPanel);
+ pane.append(el("div","inbox-status","Replies outside WhatsApp's 24-hour customer service window require an approved template."));
 }
 let inboxAutoRefresh=null;
 function startInboxAutoRefresh(){
