@@ -20,7 +20,7 @@ async function ensureAuth(env) {
   await env.DB.prepare(`CREATE TABLE IF NOT EXISTS admins (
     id TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE, password_hash TEXT NOT NULL,
     password_salt TEXT NOT NULL, role TEXT NOT NULL DEFAULT 'admin',
-    is_active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    is_active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL
   )`).run();
 }
 async function passwordHash(password, salt) {
@@ -85,7 +85,7 @@ async function handle(request,env) {
       const username=String(data.username||"").trim().toLowerCase(),password=String(data.password||"");
       if(username!=="yaseeninoor"||password.length<12)return json({error:"Use username yaseeninoor and a password of at least 12 characters"},400);
       const salt=crypto.getRandomValues(new Uint8Array(16)),hash=await passwordHash(password,salt);
-      await env.DB.prepare("INSERT INTO admins(id,username,password_hash,password_salt,role) VALUES(?,?,?,?, 'owner')")
+      await env.DB.prepare("INSERT INTO admins(id,username,password_hash,password_salt,role,created_at) VALUES(?,?,?,?, 'owner',datetime('now'))")
         .bind(id("adm"),username,hash,b64u(salt)).run();
       const session=await signSession({sub:username,role:"owner",exp:Date.now()+8*60*60*1000},env.CRM_SESSION_SECRET);
       return json({ok:true,username,role:"owner"},200, { "set-cookie":`crm_session=${session}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=28800` });
