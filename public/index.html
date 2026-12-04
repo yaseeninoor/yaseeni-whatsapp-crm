@@ -85,6 +85,21 @@ async function loadThread(id,name,insideRefresh=false){
  composer.addEventListener("submit",async ev=>{ev.preventDefault();const text=input.value.trim();if(!text)return;send.disabled=true;send.textContent="Sending…";try{await api("/api/conversations/"+encodeURIComponent(id)+"/send",{text});input.value="";await loadThread(id,name,true)}catch(e){alert(e.message)}finally{send.disabled=false;send.textContent="Send"}});
  pane.append(composer);pane.append(el("div","inbox-status","Replies outside WhatsApp's 24-hour customer service window require an approved template."));
 }
+let inboxAutoRefresh=null;
+function startInboxAutoRefresh(){
+ if(inboxAutoRefresh)clearInterval(inboxAutoRefresh);
+ inboxAutoRefresh=setInterval(async()=>{
+  const host=$("workspace");
+  if(!host||!host.querySelector(".inbox-shell"))return;
+  const composerInput=host.querySelector(".composer textarea");
+  const draft=composerInput?composerInput.value:"";
+  try{
+   await loadInbox(true);
+   const refreshedInput=host.querySelector(".composer textarea");
+   if(refreshedInput){refreshedInput.value=draft}
+  }catch(error){console.warn("Inbox auto-refresh failed",error)}
+ },10000);
+}
 async function loadContacts(){const host=$("workspace");host.replaceChildren();const title=document.createElement("h2");title.textContent="Contacts";host.append(title);const d=await api("/api/contacts");if(!d.contacts.length){const p=document.createElement("p");p.className="muted";p.textContent="No contacts yet. Contacts will appear when WhatsApp messages are received.";host.append(p);return}d.contacts.forEach(c=>{const row=document.createElement("div");row.className="admin";const n=document.createElement("strong");n.textContent=c.name||c.phone||c.wa_id;const meta=document.createElement("span");meta.className="pill";meta.textContent=c.phone||c.wa_id;row.append(n,meta);host.append(row)})}
 async function loadAdmins(){showError("teamError","");const d=await api("/api/admins");$("adminList").replaceChildren();d.admins.forEach(a=>{const row=document.createElement("div");row.className="admin";const info=document.createElement("div");const name=document.createElement("strong");name.textContent=a.username;const role=document.createElement("span");role.className="pill";role.textContent=a.role==="owner"?"OWNER":(a.is_active?"ACTIVE":"INACTIVE");info.append(name,role);const actions=document.createElement("div");actions.className="admin-actions";if(a.role!=="owner"){const toggle=document.createElement("button");toggle.className="small "+(a.is_active?"danger":"secondary");toggle.textContent=a.is_active?"Deactivate":"Activate";toggle.onclick=async()=>{try{await api("/api/admins/"+encodeURIComponent(a.id),{action:a.is_active?"deactivate":"activate"});await loadAdmins();await refreshStats()}catch(e){showError("teamError",e.message)}};const reset=document.createElement("button");reset.className="small secondary";reset.textContent="Reset password";reset.onclick=()=>{const p=prompt("Enter a new password (at least 12 characters)");if(p===null)return;api("/api/admins/"+encodeURIComponent(a.id),{action:"password",password:p}).then(()=>alert("Password updated")).catch(e=>showError("teamError",e.message))};actions.append(toggle,reset)}row.append(info,actions);$("adminList").append(row)})}
 async function refreshStats(){const d=await api("/api/overview");$("team").textContent=d.teamMembers}
