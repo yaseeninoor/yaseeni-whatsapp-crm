@@ -116,6 +116,44 @@ async function handle(request,env) {
       ]);
       return json({contacts:contacts.total,openConversations:conversations.total,messagesToday:messages.total,teamMembers:admins.total});
     }
+    if(path.startsWith("/api/admins")){
+      if(session.role!=="owner")return json({error:"Owner permission required"},403);
+      if(request.method==="GET"&&path==="/api/admins"){
+        const {results}=await env.DB.prepare("SELECT id,username,role,is_active,created_at FROM admins ORDER BY CASE role WHEN 'owner' THEN 0 ELSE 1 END,created_at").all();
+        return json({admins:results});
+      }
+      if(request.method==="POST"&&path==="/api/admins"){
+        let data;try{data=await request.json()}catch{return json({error:"Invalid JSON"},400)}
+        const username=String(data.username||"").trim().toLowerCase(),password=String(data.password||"");
+        if(!/^[a-z0-9_]{3,24}$/.test(username))return json({error:"Username must be 3-24 characters: letters, numbers or underscore"},400);
+        if(password.length<12)return json({error:"Password must be at least 12 characters"},400);
+        const count=await env.DB.prepare("SELECT COUNT(*) AS n FROM admins").first();
+        if(count.n>=4)return json({error:"Maximum 4 admin accounts including owner"},409);
+        const salt=crypto.getRandomValues(new Uint8Array(16)),hash=await passwordHash(password,salt);
+        try{await env.DB.prepare("INSERT INTO admins(id,username,password_hash,password_salt,role,created_at) VALUES(?,?,?,?, 'admin',datetime('now'))").bind(id("adm"),username,hash,b64u(salt)).run();}
+        catch(e){if(String(e.message||e).toLowerCase().includes("unique"))return json({error:"Username already exists"},409);throw e;}
+        return json({ok:true});
+      }
+      const adminId=decodeURIComponent(path.slice("/api/admins/".length));
+      if(request.method==="PATCH"&&adminId){
+        let data;try{data=await request.json()}catch{return json({error:"Invalid JSON"},400)}
+        const target=await env.DB.prepare("SELECT id,username,role FROM admins WHERE id=?").bind(adminId).first();
+        if(!target)return json({error:"Admin not found"},404);
+        if(target.role==="owner")return json({error:"Owner account cannot be changed here"},403);
+        if(data.action==="deactivate"||data.action==="activate"){
+          await env.DB.prepare("UPDATE admins SET is_active=? WHERE id=?").bind(data.action==="activate"?1:0,adminId).run();
+          return json({ok:true});
+        }
+        if(data.action==="password"){
+          const password=String(data.password||"");if(password.length<12)return json({error:"Password must be at least 12 characters"},400);
+          const salt=crypto.getRandomValues(new Uint8Array(16)),hash=await passwordHash(password,salt);
+          await env.DB.prepare("UPDATE admins SET password_hash=?,password_salt=? WHERE id=?").bind(hash,b64u(salt),adminId).run();
+          return json({ok:true});
+        }
+        return json({error:"Unsupported action"},400);
+      }
+      return json({error:"Not found"},404);
+    }
     if(request.method==="GET"&&path==="/api/conversations"){
       const {results}=await env.DB.prepare(`SELECT c.id,c.status,c.unread_count,c.last_message_at,p.name,p.phone,
         (SELECT body FROM messages m WHERE m.conversation_id=c.id ORDER BY m.created_at DESC LIMIT 1) AS last_message
