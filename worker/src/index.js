@@ -120,6 +120,7 @@ async function handleWebhook(request, env) {
     return json({ error: "Not found" }, 404);
   }
 
+  if (request.method === "GET" && env.ASSETS) return env.ASSETS.fetch(request);
   return json({ service: "Yaseeni WhatsApp CRM", status: "ready" });
 }
 
