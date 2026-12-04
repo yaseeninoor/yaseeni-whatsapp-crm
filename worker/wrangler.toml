@@ -1,0 +1,12 @@
+name = "yaseeni-whatsapp-crm"
+main = "src/index.js"
+compatibility_date = "2026-12-04"
+
+[assets]
+directory = "../public"
+binding = "ASSETS"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "yaseeni-whatsapp-crm"
+database_id = "b8c4cf4a-b980-4b70-af6a-9dddc38944fb"
