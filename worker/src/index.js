@@ -65,12 +65,31 @@ async function handle(request,env) {
     return mode==="subscribe"&&token&&token===env.META_VERIFY_TOKEN?new Response(challenge||"",{headers:{"content-type":"text/plain"}}):new Response("Webhook verification failed",{status:403});
   }
   if(request.method==="POST"&&path==="/webhook"){
-    const raw=await request.text(); if(!await verifySignature(request,raw,env.META_APP_SECRET))return new Response("Invalid signature",{status:401});
+    const raw=await request.text();
+    if(!await verifySignature(request,raw,env.META_APP_SECRET))return new Response("Invalid signature",{status:401});
     let payload;try{payload=JSON.parse(raw)}catch{return new Response("Invalid JSON",{status:400})}
-    if(payload.object==="whatsapp_business_account")for(const entry of payload.entry||[])for(const change of entry.changes||[]){
-      const value=change.value||{};for(const message of value.messages||[])await saveIncomingMessage(env,{...message,contacts:value.contacts});
-      for(const status of value.statuses||[])if(status.id)await env.DB.prepare("UPDATE messages SET status=? WHERE wa_message_id=?").bind(status.status||"unknown",status.id).run();
+
+    // Accept both Meta's standard WhatsApp envelope and the direct field/value
+    // sample payload used by the Developers webhook test tool.
+    const changes=[];
+    if(payload.object==="whatsapp_business_account"){
+      for(const entry of payload.entry||[])for(const change of entry.changes||[])changes.push(change);
+    }else if(payload.field&&payload.value){
+      changes.push({field:payload.field,value:payload.value});
     }
+    let received=0;
+    for(const change of changes){
+      const value=change.value||{};
+      for(const message of value.messages||[]){
+        await saveIncomingMessage(env,{...message,contacts:value.contacts});
+        received++;
+      }
+      for(const status of value.statuses||[]){
+        if(status.id)await env.DB.prepare("UPDATE messages SET status=? WHERE wa_message_id=?")
+          .bind(status.status||"unknown",status.id).run();
+      }
+    }
+    console.log("CRM webhook processed",JSON.stringify({object:payload.object||null,field:payload.field||null,changes:changes.length,messages:received}));
     return new Response("EVENT_RECEIVED");
   }
   if(path==="/health")return json({ok:true,service:"yaseeni-whatsapp-crm"});
