@@ -127,4 +127,4 @@ async function handle(request,env) {
   if(request.method==="GET"&&env.ASSETS)return env.ASSETS.fetch(request);
   return json({service:"Yaseeni WhatsApp CRM",status:"ready"});
 }
-export default { async fetch(request,env){try{return await handle(request,env)}catch(error){console.error("CRM request failed",error);return json({error:"Internal server error"},500)}} };
+export default { async fetch(request,env){try{return await handle(request,env)}catch(error){console.error("CRM request failed",error);const path=new URL(request.url).pathname;return json({error:path==="/api/auth/setup"||path==="/api/auth/login"?(error?.message||"Unknown server error"):"Internal server error"},500)}} };
