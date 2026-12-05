@@ -72,8 +72,13 @@ async function saveIncomingMessage(env, value) {
 async function handle(request,env) {
   const url=new URL(request.url), path=url.pathname;
   if(request.method==="GET"&&path==="/webhook"){
-    const mode=url.searchParams.get("hub.mode"),token=url.searchParams.get("hub.verify_token"),challenge=url.searchParams.get("hub.challenge");
-    return mode==="subscribe"&&token&&token===env.META_VERIFY_TOKEN?new Response(challenge||"",{headers:{"content-type":"text/plain"}}):new Response("Webhook verification failed",{status:403});
+    const mode=url.searchParams.get("hub.mode")||"";
+    const suppliedToken=(url.searchParams.get("hub.verify_token")||"").trim();
+    const configuredToken=typeof env.META_VERIFY_TOKEN==="string"?env.META_VERIFY_TOKEN.trim():"";
+    const challenge=url.searchParams.get("hub.challenge")||"";
+    const ok=mode==="subscribe"&&Boolean(configuredToken)&&Boolean(suppliedToken)&&suppliedToken===configuredToken&&Boolean(challenge);
+    console.log("Meta webhook verification",JSON.stringify({ok,modeIsSubscribe:mode==="subscribe",tokenProvided:Boolean(suppliedToken),tokenConfigured:Boolean(configuredToken),challengeProvided:Boolean(challenge)}));
+    return ok?new Response(challenge,{status:200,headers:{"content-type":"text/plain; charset=utf-8","cache-control":"no-store"}}):new Response("Webhook verification failed",{status:403,headers:{"content-type":"text/plain; charset=utf-8","cache-control":"no-store"}});
   }
   if(request.method==="POST"&&path==="/webhook"){
     const raw=await request.text();
