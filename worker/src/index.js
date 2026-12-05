@@ -39,11 +39,18 @@ async function passwordHash(password, salt) {
   const bits = await crypto.subtle.deriveBits({ name:"PBKDF2", salt, iterations:100000, hash:"SHA-256" }, material, 256);
   return b64u(bits);
 }
+const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+function sessionCookie(token) {
+  return `crm_session=${token}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=2592000`;
+}
 async function signSession(payload, secret) {
   const body = b64u(enc.encode(JSON.stringify(payload)));
   const key = await crypto.subtle.importKey("raw", enc.encode(secret), {name:"HMAC",hash:"SHA-256"}, false, ["sign"]);
   const sig = await crypto.subtle.sign("HMAC", key, enc.encode(body));
   return body + "." + b64u(sig);
+}
+async function issueSession(username, role, secret) {
+  return signSession({sub:username,role,exp:Date.now()+SESSION_TTL_MS},secret);
 }
 async function readSession(request, env) {
   if (!env.CRM_SESSION_SECRET) return null;
@@ -126,8 +133,8 @@ async function handle(request,env) {
       const salt=crypto.getRandomValues(new Uint8Array(16)),hash=await passwordHash(password,salt);
       await env.DB.prepare("INSERT INTO admins(id,username,password_hash,password_salt,role,created_at) VALUES(?,?,?,?, 'owner',datetime('now'))")
         .bind(id("adm"),username,hash,b64u(salt)).run();
-      const session=await signSession({sub:username,role:"owner",exp:Date.now()+8*60*60*1000},env.CRM_SESSION_SECRET);
-      return json({ok:true,username,role:"owner"},200, { "set-cookie":`crm_session=${session}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=28800` });
+      const session=await issueSession(username,"owner",env.CRM_SESSION_SECRET);
+      return json({ok:true,username,role:"owner"},200,{"set-cookie":sessionCookie(session)});
     }
     if(request.method==="POST"&&path==="/api/auth/login"){
       if(!env.CRM_SESSION_SECRET)return json({error:"Session secret is not configured"},503);
@@ -137,11 +144,16 @@ async function handle(request,env) {
       if(!admin)return json({error:"Invalid username or password"},401);
       const hash=await passwordHash(password,unb64u(admin.password_salt));
       if(hash!==admin.password_hash)return json({error:"Invalid username or password"},401);
-      const session=await signSession({sub:admin.username,role:admin.role,exp:Date.now()+8*60*60*1000},env.CRM_SESSION_SECRET);
-      return json({ok:true,username:admin.username,role:admin.role},200,{"set-cookie":`crm_session=${session}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=28800`});
+      const session=await issueSession(admin.username,admin.role,env.CRM_SESSION_SECRET);
+      return json({ok:true,username:admin.username,role:admin.role},200,{"set-cookie":sessionCookie(session)});
     }
     if(request.method==="POST"&&path==="/api/auth/logout")return json({ok:true},200,{"set-cookie":"crm_session=; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=0"});
-    if(request.method==="GET"&&path==="/api/auth/me"){const s=await readSession(request,env);return s?json({authenticated:true,username:s.sub,role:s.role}):json({authenticated:false},401);}
+    if(request.method==="GET"&&path==="/api/auth/me"){
+      const s=await readSession(request,env);
+      if(!s)return json({authenticated:false},401);
+      const renewed=await issueSession(s.sub,s.role,env.CRM_SESSION_SECRET);
+      return json({authenticated:true,username:s.sub,role:s.role},200,{"set-cookie":sessionCookie(renewed)});
+    }
   }
   if(path.startsWith("/api/")){
     const session=await readSession(request,env);
