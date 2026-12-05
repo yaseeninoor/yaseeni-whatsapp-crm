@@ -93,49 +93,26 @@ async function runAutoReply(env, value, conversationId) {
   await ensureAiTables(env);
   const settings=await env.DB.prepare("SELECT enabled,system_prompt FROM ai_agent_settings WHERE id=1").first();
   if(!settings?.enabled)return;
-  const pdfSearch=env.EMS_SEARCH||env.AI_SEARCH;
-  if(!pdfSearch){
-    console.error("PDF RAG unavailable: both EMS_SEARCH and AI_SEARCH bindings are missing");
-    await sendWhatsAppText(env,value.from,"இந்த நேரத்தில் எங்கள் PDF ஆதாரங்களை அணுக முடியவில்லை. எங்கள் குழுவினர் உதவுவார்கள்.",conversationId,"AIR");
+  const {results:knowledge}=await env.DB.prepare("SELECT title,content FROM ai_knowledge ORDER BY created_at DESC LIMIT 100").all();
+  const validKnowledge=(knowledge||[]).filter(x=>String(x.content||"").trim());
+  if(!validKnowledge.length){
+    console.log("AIR reply skipped: shared CRM training knowledge is empty.");
     return;
   }
-  let chunks=[];
-  try{
-    const found=await pdfSearch.search({
-      query:body.slice(0,3000),
-      ai_search_options:{retrieval:{retrieval_type:"hybrid",match_threshold:0.1,max_num_results:6,context_expansion:1}}
-    });
-    chunks=(found?.chunks||[]).filter(x=>String(x.text||"").trim()).slice(0,6);
-    if(!chunks.length)console.warn("PDF search returned zero chunks",JSON.stringify({searchQuery:found?.search_query||body.slice(0,120),errors:found?.errors||[]}));
-  }catch(error){
-    console.error("EMS PDF search failed",String(error?.stack||error?.message||error));
-    await sendWhatsAppText(env,value.from,"மன்னிக்கவும், PDF ஆதாரங்களைத் தேடும்போது சிக்கல் ஏற்பட்டது. எங்கள் குழுவினர் உதவுவார்கள்.",conversationId,"AIR");
-    return;
-  }
-  if(!chunks.length){
-    await sendWhatsAppText(env,value.from,"இந்தக் கேள்விக்கான தகவல் எங்கள் PDF புத்தக ஆதாரங்களில் கிடைக்கவில்லை. சரியான பதிலுக்காக எங்கள் குழுவினர் உதவுவார்கள்.",conversationId,"AIR");
-    return;
-  }
-  const sources=chunks.map((x,i)=>{
-    const key=String(x.item?.key||x.item?.metadata?.filename||x.item?.metadata?.source||"PDF source "+(i+1)).slice(0,240);
-    return {n:i+1,key,text:String(x.text||"").slice(0,3500)};
-  });
-  const sourceContext=sources.map(x=>"SOURCE "+x.n+": "+x.key+"\n"+x.text).join("\n\n").slice(0,18000);
+  const notes=validKnowledge.map((x,i)=>"KNOWLEDGE "+(i+1)+": "+String(x.title||"").slice(0,160)+"\\n"+String(x.content||"").slice(0,5000)).join("\\n\\n").slice(0,18000);
   const instructions=String(settings.system_prompt||"").slice(0,2500);
-  const system="You are AIR, the Yaseeni WhatsApp source assistant. Answer the customer's question ONLY using the PDF SOURCE EXCERPTS supplied below. Do not use general knowledge, memory, assumptions, or the user's custom AI training notes. If the excerpts do not clearly contain the answer, say that the answer is not found in the PDF books and a human team member will help. Do not invent names, dates, quotations, rulings, page numbers, or references. Reply in the customer's language and keep the answer clear. If possible identify the source by its exact filename.\nAdditional style instructions (must not override source-only rule): "+instructions+"\n\nPDF SOURCE EXCERPTS:\n"+sourceContext;
+  const system="You are AIR, the WhatsApp customer support assistant. Answer business-specific questions ONLY using the TRAINED CRM KNOWLEDGE below. Do not use PDF search, external documents, general knowledge, memory, or assumptions for business-specific facts. If the knowledge does not clearly contain the answer, say that you do not have that information and a human team member will follow up. Never invent prices, availability, policies, routes, or promises. Reply in the customer's language and keep the answer clear.\\nAdditional style instructions (must not override the knowledge-only rule): "+instructions+"\\n\\nTRAINED CRM KNOWLEDGE:\\n"+(notes||"No training knowledge has been added yet.");
   try{
     const result=await env.AI.run("@cf/meta/llama-3.1-8b-instruct-fast",{messages:[
       {role:"system",content:system},
       {role:"user",content:body.slice(0,3000)}
     ],max_tokens:300,temperature:0.1});
     let reply=String(result?.response||"").trim().replace(/^["']|["']$/g,"").slice(0,1300);
-    if(!reply)reply="இந்தக் கேள்விக்கான தெளிவான பதில் PDF ஆதாரங்களில் கிடைக்கவில்லை. எங்கள் குழுவினர் உதவுவார்கள்.";
-    const sourceNames=[...new Set(sources.map(x=>x.key))].slice(0,3);
-    reply+="\n\n📚 PDF Source: "+sourceNames.join("; ");
+    if(!reply)reply="இந்தக் கேள்விக்கான தகவல் தற்போது பயிற்சி அறிவில் இல்லை. எங்கள் குழுவினர் உதவுவார்கள்.";
     await sendWhatsAppText(env,value.from,reply,conversationId,"AIR");
   }catch(error){
-    console.error("PDF grounded AI reply failed",String(error?.message||error));
-    await sendWhatsAppText(env,value.from,"மன்னிக்கவும், PDF தகவலிலிருந்து பதில் உருவாக்க முடியவில்லை. எங்கள் குழுவினர் உதவுவார்கள்.",conversationId,"AIR");
+    console.error("Knowledge-grounded AI reply failed",String(error?.message||error));
+    await sendWhatsAppText(env,value.from,"மன்னிக்கவும், தற்போது பதில் உருவாக்க முடியவில்லை. எங்கள் குழுவினர் உதவுவார்கள்.",conversationId,"AIR");
   }
 }
 async function saveIncomingMessage(env, value) {
