@@ -4,6 +4,8 @@ compatibility_date = "2026-12-04"
 
 [vars]
 META_GRAPH_VERSION = "v27.0"
+VAPID_PUBLIC_KEY = "BEgUJVZCT6V64p_mDPn7EvHol3CvempbR84cPs86NAM1ncvCyi3gzLXZ4WxnbldfuIgk-k4JYgckm9SRAfxTObk"
+VAPID_SUBJECT = "mailto:notifications@yaseenis.com"
 
 [observability]
 [observability.logs]
