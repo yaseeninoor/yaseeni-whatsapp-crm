@@ -253,7 +253,7 @@ function startInboxAutoRefresh(){
   if(document.hidden||inboxRefreshBusy||!host||!host.querySelector(".inbox-shell"))return;
   inboxRefreshBusy=true;
   try{
-   const snapshot=await api("/api/conversations");
+   const snapshot=await api("/api/conversations?business="+encodeURIComponent(selectedBusiness));
    const next=snapshot.conversations||[];
    const unread=next.reduce((n,c)=>n+Number(c.unread_count||0),0);
    if(unread>previousUnreadTotal&&previousUnreadTotal>0){
