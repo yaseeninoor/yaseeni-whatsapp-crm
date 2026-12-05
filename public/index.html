@@ -76,9 +76,9 @@ input{background:#202c33;border:1px solid #33434b;border-radius:9px;color:#e9ede
 <div id="adminList"></div><h2 style="margin-top:24px">Add Admin</h2><div class="formgrid"><div class="field"><label>New username</label><input id="newUsername" placeholder="e.g. admin02" autocomplete="off"></div><div class="field"><label>Temporary password (12+ characters)</label><input id="newPassword" type="password" placeholder="Create a strong password" autocomplete="new-password"></div></div><button id="addAdmin">Create Admin</button><p class="notice">Share the temporary password securely with the admin. It is never displayed again.</p><div class="error" id="teamError"></div></section>
 </main>
 <script>
-const $=id=>document.getElementById(id),showError=(id,m)=>$(id).textContent=m;
+let currentAdminUsername="";const $=id=>document.getElementById(id),showError=(id,m)=>$(id).textContent=m;
 async function api(path,data,method){const r=await fetch(path,{method:method||(data?"POST":"GET"),headers:data?{"content-type":"application/json"}:{},body:data?JSON.stringify(data):undefined,credentials:"same-origin"});const d=await r.json().catch(()=>({error:"Unexpected server response"}));if(!r.ok)throw new Error(d.error||"Request failed");return d}
-function showDash(d){$("auth").classList.add("hidden");$("dashboard").classList.remove("hidden");$("who").textContent=d.username;if(d.role==="owner")$("teamPanel").classList.remove("hidden");else $("teamPanel").classList.add("hidden")}
+function showDash(d){currentAdminUsername=d.username||"";$("auth").classList.add("hidden");$("dashboard").classList.remove("hidden");$("who").textContent=d.username;if(d.role==="owner")$("teamPanel").classList.remove("hidden");else $("teamPanel").classList.add("hidden")}
 async function refresh(){const me=await api("/api/auth/me");showDash(me);try{const d=await api("/api/overview");$("contacts").textContent=d.contacts;$("open").textContent=d.openConversations;$("messages").textContent=d.messagesToday;$("team").textContent=d.teamMembers}catch(e){}if(me.role==="owner")await loadAdmins();await loadAiAgent()}
 let inboxData=[],activeConversation=null,inboxFilter="all",inboxSearch="";
 function shortTime(v){if(!v)return "";const d=new Date(v.includes("T")?v:v.replace(" ","T")+"Z");return isNaN(d)?v:d.toLocaleString([], {hour:"2-digit",minute:"2-digit",month:"short",day:"numeric"})}
@@ -114,13 +114,13 @@ function showEmptyChat(pane){pane.replaceChildren();const box=el("div","chat-emp
 async function loadThread(id,name,insideRefresh=false){
  activeConversation={id,name};const host=$("workspace");let pane=host.querySelector(".chat-pane");if(!pane){await loadInbox(true);pane=host.querySelector(".chat-pane");if(!pane)return}
  pane.replaceChildren();
- const top=el("div","chat-top"),avatar=el("div","avatar",(name.trim()[0]||"?").toUpperCase()),details=el("div","");details.append(el("strong","",name),el("small","","WhatsApp conversation"));top.append(avatar,details);
+ const top=el("div","chat-top"),avatar=el("div","avatar",(name.trim()[0]||"?").toUpperCase()),details=el("div","");details.append(el("strong","",name),el("small","","WhatsApp conversation · Replying as: "+(currentAdminUsername||"Team")));top.append(avatar,details);
  const back=el("button","secondary small","← Chats");back.onclick=()=>{activeConversation=null;loadInbox()};back.style.marginLeft="auto";top.append(back);pane.append(top);
  const messages=el("div","chat-messages");messages.append(el("p","muted","Loading messages…"));pane.append(messages);
  let d;try{d=await api("/api/conversations/"+encodeURIComponent(id)+"/messages")}catch(e){messages.replaceChildren(el("p","error",e.message));return}
  messages.replaceChildren();
  if(!d.messages.length)messages.append(el("p","muted","No messages in this conversation yet."));
- (d.messages||[]).forEach(m=>{const bubble=el("div","bubble "+(m.direction==="outbound"?"out":"in")),body=el("div","bubble-body",m.body||("["+m.message_type+"]"));bubble.append(body);bubble.append(el("div","bubble-foot",shortTime(m.created_at)+(m.direction==="outbound"&&m.status?" · "+m.status:"")));messages.append(bubble)});
+ (d.messages||[]).forEach(m=>{const bubble=el("div","bubble "+(m.direction==="outbound"?"out":"in")),body=el("div","bubble-body",m.body||("["+m.message_type+"]"));if(m.direction==="outbound"){let sender="Team";try{sender=JSON.parse(m.raw_json||"{}").crm_sender||"Team"}catch{}bubble.append(el("div","bubble-foot","Replying as: "+sender))}bubble.append(body);bubble.append(el("div","bubble-foot",shortTime(m.created_at)+(m.direction==="outbound"&&m.status?" · "+m.status:"")));messages.append(bubble)});
  requestAnimationFrame(()=>{messages.scrollTop=messages.scrollHeight});
  const composer=el("form","composer"),input=el("textarea","");input.rows=1;input.maxLength=4096;input.placeholder="Type a message…";input.setAttribute("aria-label","Message");
  const send=el("button","","Send");send.type="submit";composer.append(input,send);
@@ -172,7 +172,7 @@ async function refreshActiveMessages(){
   const nearBottom=messages.scrollHeight-messages.scrollTop-messages.clientHeight<100;
   const fragment=document.createDocumentFragment();
   if(!d.messages?.length)fragment.append(el("p","muted","No messages in this conversation yet."));
-  (d.messages||[]).forEach(m=>{const bubble=el("div","bubble "+(m.direction==="outbound"?"out":"in")),body=el("div","bubble-body",m.body||("["+m.message_type+"]"));bubble.append(body,bubble.appendChild(el("div","bubble-foot",shortTime(m.created_at)+(m.direction==="outbound"&&m.status?" · "+m.status:""))));fragment.append(bubble)});
+  (d.messages||[]).forEach(m=>{const bubble=el("div","bubble "+(m.direction==="outbound"?"out":"in")),body=el("div","bubble-body",m.body||("["+m.message_type+"]"));if(m.direction==="outbound"){let sender="Team";try{sender=JSON.parse(m.raw_json||"{}").crm_sender||"Team"}catch{}bubble.append(el("div","bubble-foot","Replying as: "+sender))}bubble.append(body,el("div","bubble-foot",shortTime(m.created_at)+(m.direction==="outbound"&&m.status?" · "+m.status:"")));fragment.append(bubble)});
   messages.replaceChildren(fragment);
   activeMessagesSignature=signature;
   if(nearBottom)messages.scrollTop=messages.scrollHeight;
