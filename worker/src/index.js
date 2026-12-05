@@ -295,6 +295,14 @@ async function handle(request,env) {
     const session=await readSession(request,env);
     if(!session)return json({error:"Unauthorized"},401);
     await ensureCrmFeatures(env);
+    if(path==="/api/awniyya/enquiries"&&request.method==="GET"){
+      const status=url.searchParams.get("status");
+      const sql=status
+        ?"SELECT id,business_id,customer_name,phone,service_type,pickup_location,drop_location,travel_date,passengers,vehicle_type,notes,status,created_by,created_at,updated_at FROM awniyya_travel_enquiries WHERE status=? ORDER BY created_at DESC LIMIT 200"
+        :"SELECT id,business_id,customer_name,phone,service_type,pickup_location,drop_location,travel_date,passengers,vehicle_type,notes,status,created_by,created_at,updated_at FROM awniyya_travel_enquiries ORDER BY created_at DESC LIMIT 200";
+      const result=status?await env.DB.prepare(sql).bind(status).all():await env.DB.prepare(sql).all();
+      return json({enquiries:result.results||[]});
+    }
     if(path==="/api/ai/settings"){
       await ensureAiTables(env);
       if(request.method==="GET"){
