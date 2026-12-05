@@ -490,7 +490,22 @@ async function handle(request,env) {
           await env.DB.prepare("UPDATE admins SET password_hash=?,password_salt=? WHERE id=?").bind(hash,b64u(salt),adminId).run();
           return json({ok:true});
         }
+        if(data.action==="username"){
+          const username=String(data.username||"").trim().toLowerCase();
+          if(!/^[a-z0-9_]{3,24}$/.test(username))return json({error:"Username must be 3-24 characters: letters, numbers or underscore"},400);
+          try{await env.DB.prepare("UPDATE admins SET username=? WHERE id=?").bind(username,adminId).run();}
+          catch(e){if(String(e.message||e).toLowerCase().includes("unique"))return json({error:"Username already exists"},409);throw e;}
+          return json({ok:true});
+        }
         return json({error:"Unsupported action"},400);
+      }
+      if(request.method==="DELETE"&&adminId){
+        const target=await env.DB.prepare("SELECT id,username,role FROM admins WHERE id=?").bind(adminId).first();
+        if(!target)return json({error:"Admin not found"},404);
+        if(target.role==="owner")return json({error:"Owner account cannot be deleted"},403);
+        if(target.id===session.sub)return json({error:"You cannot delete your own account while signed in"},403);
+        await env.DB.prepare("DELETE FROM admins WHERE id=?").bind(adminId).run();
+        return json({ok:true});
       }
       return json({error:"Not found"},404);
     }
