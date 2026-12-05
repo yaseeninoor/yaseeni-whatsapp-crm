@@ -98,7 +98,12 @@ async function runAutoReply(env, value, conversationId) {
   const settings=await env.DB.prepare("SELECT enabled,system_prompt FROM ai_agent_settings WHERE id=1").first();
   if(!settings?.enabled)return;
   const {results:knowledge}=await env.DB.prepare("SELECT title,content FROM ai_knowledge ORDER BY created_at DESC LIMIT 100").all();
-  const notes=(knowledge||[]).map((x,i)=>"KNOWLEDGE "+(i+1)+": "+String(x.title||"").slice(0,160)+"\\n"+String(x.content||"").slice(0,5000)).join("\\n\\n").slice(0,18000);
+  const validKnowledge=(knowledge||[]).filter(x=>String(x.content||"").trim());
+  if(!validKnowledge.length){
+    console.log("AIR reply skipped: shared CRM training knowledge is empty.");
+    return;
+  }
+  const notes=validKnowledge.map((x,i)=>"KNOWLEDGE "+(i+1)+": "+String(x.title||"").slice(0,160)+"\\n"+String(x.content||"").slice(0,5000)).join("\\n\\n").slice(0,18000);
   const instructions=String(settings.system_prompt||"").slice(0,2500);
   const system="You are AIR, the WhatsApp customer support assistant. Answer business-specific questions ONLY using the TRAINED CRM KNOWLEDGE below. Do not use PDF search, external documents, general knowledge, memory, or assumptions for business-specific facts. If the knowledge does not clearly contain the answer, say that you do not have that information and a human team member will follow up. Never invent prices, availability, policies, routes, or promises. Reply in the customer's language and keep the answer clear.\\nAdditional style instructions (must not override the knowledge-only rule): "+instructions+"\\n\\nTRAINED CRM KNOWLEDGE:\\n"+(notes||"No training knowledge has been added yet.");
   try{
