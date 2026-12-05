@@ -108,11 +108,12 @@ async function sendWebPush(env,sub,payload){
  if(!response.ok&&response.status!==201&&response.status!==202)throw new Error("Push endpoint returned "+response.status);
 }
 async function notifyInbound(env,conversationId,value){
+ await ensureCrmFeatures(env);
  const message=String(value.text?.body||value.button?.text||value.interactive?.list_reply?.title||value.interactive?.button_reply?.title||"New WhatsApp message").slice(0,500);
  const sender=await env.DB.prepare("SELECT p.name,p.phone,p.wa_id FROM conversations c JOIN contacts p ON p.id=c.contact_id WHERE c.id=?").bind(conversationId).first();
  const name=String(sender?.name||sender?.phone||sender?.wa_id||"WhatsApp customer");
  const phone=String(sender?.phone||sender?.wa_id||"");
- const business="Yaseeni / Awniyya";
+ const business="Shared WhatsApp inbox";
  const nid=id("ntf");
  await env.DB.prepare("INSERT INTO crm_notifications(id,title,body,sender_name,sender_phone,conversation_id,business) VALUES(?,?,?,?,?,?,?)")
   .bind(nid,"New WhatsApp message",message,name,phone,conversationId,business).run();
