@@ -137,20 +137,23 @@ let currentAdminUsername="";const $=id=>document.getElementById(id),showError=(i
 async function api(path,data,method){const r=await fetch(path,{method:method||(data?"POST":"GET"),headers:data?{"content-type":"application/json"}:{},body:data?JSON.stringify(data):undefined,credentials:"same-origin"});const d=await r.json().catch(()=>({error:"Unexpected server response"}));if(!r.ok)throw new Error(d.error||"Request failed");return d}
 function showDash(d){currentAdminUsername=d.username||"";$("auth").classList.add("hidden");$("dashboard").classList.remove("hidden");$("who").textContent=d.username;if(d.role==="owner")$("teamPanel").classList.remove("hidden");else $("teamPanel").classList.add("hidden")}
 async function refresh(){const me=await api("/api/auth/me");showDash(me);try{const d=await api("/api/overview");$("contacts").textContent=d.contacts;$("open").textContent=d.openConversations;$("messages").textContent=d.messagesToday;$("team").textContent=d.teamMembers}catch(e){}if(me.role==="owner")await loadAdmins();await loadAiAgent()}
-let inboxData=[],activeConversation=null,inboxFilter="all",inboxSearch="";
+let inboxData=[],activeConversation=null,inboxFilter="all",inboxSearch="",businesses=[],selectedBusiness="all";
 function shortTime(v){if(!v)return "";const d=new Date(v.includes("T")?v:v.replace(" ","T")+"Z");return isNaN(d)?v:d.toLocaleString([], {hour:"2-digit",minute:"2-digit",month:"short",day:"numeric"})}
 function el(tag,cls,text){const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n}
 async function loadInbox(keepThread=false){
  const host=$("workspace");host.replaceChildren();
  const shell=el("div","inbox-shell"),list=el("section","inbox-list"),pane=el("section","chat-pane");
  const head=el("div","inbox-head"),h=el("h2","","WhatsApp Inbox");head.append(h);
+ const businessSelect=el("select","");businessSelect.setAttribute("aria-label","Business inbox");businessSelect.style.cssText="width:100%;margin:0 0 10px;padding:11px;border-radius:9px;background:#202c33;color:#e9edef;border:1px solid #35464f";
+ try{const bd=await api("/api/businesses");businesses=bd.businesses||[];businessSelect.append(new Option("All businesses","all"));businesses.forEach(b=>businessSelect.append(new Option(b.name,b.id)));businessSelect.value=selectedBusiness;}catch(e){businessSelect.append(new Option("All businesses","all"))}
+ businessSelect.onchange=()=>{selectedBusiness=businessSelect.value;loadInbox(false)};head.append(businessSelect);
  const search=el("input","searchbox");search.placeholder="Search name, number or message";search.value=inboxSearch;search.addEventListener("input",()=>{inboxSearch=search.value;renderConversationList()});head.append(search);
  const filters=el("div","inbox-filters");
  [["all","All"],["unread","Unread"],["open","Open"]].forEach(([key,label])=>{const b=el("button","filter-btn"+(inboxFilter===key?" active":""),label);b.onclick=()=>{inboxFilter=key;loadInbox(true)};filters.append(b)});
  head.append(filters);list.append(head);const listHost=el("div","chat-list");list.append(listHost);
  const status=el("div","inbox-status","Conversations update when you refresh the inbox.");list.append(status);
  shell.append(list,pane);host.append(shell);
- try{const d=await api("/api/conversations");inboxData=d.conversations||[];renderConversationList();
+ try{const d=await api("/api/conversations?business="+encodeURIComponent(selectedBusiness));inboxData=d.conversations||[];renderConversationList();
    if(keepThread&&activeConversation){const c=inboxData.find(x=>x.id===activeConversation.id);if(c)await loadThread(c.id,c.name||c.phone||"Contact",true);else showEmptyChat(pane)}
    else showEmptyChat(pane);
  }catch(e){listHost.textContent=e.message;showEmptyChat(pane)}
@@ -161,7 +164,7 @@ async function loadInbox(keepThread=false){
   if(!rows.length){listHost.append(el("p","muted",inboxData.length?"No matching conversations.":"No conversations yet. New WhatsApp chats will appear here once incoming messages are saved."));return}
   rows.forEach(c=>{const name=c.name||c.phone||"Unknown contact",row=el("button","chat-row"+(activeConversation?.id===c.id?" selected":""));row.type="button";
    const avatar=el("div","avatar",(name.trim()[0]||"?").toUpperCase()),meta=el("div","chat-meta"),nm=el("div","chat-name",name),preview=el("div","chat-preview",(c.last_message||"No message yet"));
-   meta.append(nm,preview);const right=el("div","");right.style.textAlign="right";right.append(el("div","chat-time",shortTime(c.last_message_at)));if(Number(c.unread_count)>0)right.append(el("div","unread",String(c.unread_count)));
+   meta.append(nm,preview);const right=el("div","");right.style.textAlign="right";right.append(el("div","chat-time",c.business_name||c.business_id||"Yaseeni"),el("div","chat-time",shortTime(c.last_message_at)));if(Number(c.unread_count)>0)right.append(el("div","unread",String(c.unread_count)));
    row.append(avatar,meta,right);row.onclick=()=>loadThread(c.id,name);listHost.append(row);
   });
  }
@@ -191,6 +194,14 @@ async function loadThread(id,name,insideRefresh=false){
  toolsBar.append(quick,saveQuick);pane.append(toolsBar);
  const crmPanel=el("div","crm-panel");
  try{
+  const bd=await api("/api/businesses");
+  const currentBusiness=await api("/api/conversations/"+encodeURIComponent(id)+"/business");
+  const businessWrap=el("div","crm-field"),businessLabel=el("label","","Business");
+  const businessSelect=el("select","");
+  (bd.businesses||[]).forEach(b=>{const o=document.createElement("option");o.value=b.id;o.textContent=b.name;businessSelect.append(o)});
+  businessSelect.value=currentBusiness.assignment?.business_id||"yaseeni";
+  businessSelect.onchange=async()=>{try{await api("/api/conversations/"+encodeURIComponent(id)+"/business",{businessId:businessSelect.value},"PATCH");await loadInbox(true)}catch(e){alert(e.message)}};
+  businessWrap.append(businessLabel,businessSelect);crmPanel.append(businessWrap);
   const md=await api("/api/conversations/"+encodeURIComponent(id)+"/meta");
   const assignment=el("div","crm-field"),alabel=el("label","","Assigned admin");
   const select=el("select","");const none=document.createElement("option");none.value="";none.textContent="Unassigned";select.append(none);
