@@ -71,7 +71,7 @@ async function ensureAiTables(env) {
     env.DB.prepare("INSERT OR IGNORE INTO ai_agent_settings(id,enabled,system_prompt) VALUES(1,0,'You are a helpful, polite WhatsApp customer support assistant. Reply in the language used by the customer. Be concise. Use only the supplied training knowledge for business-specific facts. If you do not know, say a human team member will follow up. Never invent prices, policies, availability, or promises.')")
   ]);
 }
-async function sendWhatsAppText(env, to, body, conversationId) {
+async function sendWhatsAppText(env, to, body, conversationId, sender="AIR") {
   if(!env.META_ACCESS_TOKEN||!env.META_PHONE_NUMBER_ID||!env.META_GRAPH_VERSION)throw new Error("WhatsApp API credentials are not configured");
   const graphUrl="https://graph.facebook.com/"+encodeURIComponent(env.META_GRAPH_VERSION)+"/"+encodeURIComponent(env.META_PHONE_NUMBER_ID)+"/messages";
   const response=await fetch(graphUrl,{method:"POST",headers:{"authorization":"Bearer "+env.META_ACCESS_TOKEN,"content-type":"application/json"},body:JSON.stringify({messaging_product:"whatsapp",recipient_type:"individual",to,type:"text",text:{preview_url:false,body}})});
@@ -79,7 +79,7 @@ async function sendWhatsAppText(env, to, body, conversationId) {
   if(!response.ok)throw new Error(result.error?.message||"WhatsApp API rejected the message");
   if(conversationId){
     await env.DB.prepare("INSERT INTO messages(id,conversation_id,wa_message_id,direction,message_type,body,status,raw_json) VALUES(?,?,?,'outbound','text',?,'sent',?)")
-      .bind(id("msg"),conversationId,result.messages?.[0]?.id||null,body,JSON.stringify(result)).run();
+      .bind(id("msg"),conversationId,result.messages?.[0]?.id||null,body,JSON.stringify({...result,crm_sender:sender})).run();
     await env.DB.prepare("UPDATE conversations SET last_message_at=datetime('now'),updated_at=datetime('now'),status='open' WHERE id=?").bind(conversationId).run();
   }
   return result;
@@ -99,7 +99,7 @@ async function runAutoReply(env, value, conversationId) {
   ],max_tokens:220,temperature:0.3});
   const reply=String(result?.response||"").trim().replace(/^["']|["']$/g,"").slice(0,1000);
   if(!reply)return;
-  await sendWhatsAppText(env,value.from,reply,conversationId);
+  await sendWhatsAppText(env,value.from,reply,conversationId,"AIR");
 }
 async function saveIncomingMessage(env, value) {
   const from=value.from, messageId=value.id; if(!from||!messageId)return {inserted:false};
@@ -337,12 +337,12 @@ async function handle(request,env) {
       if(!body||body.length>4096)return json({error:"Message must contain 1-4096 characters"},400);
       const target=await env.DB.prepare("SELECT p.wa_id FROM conversations c JOIN contacts p ON p.id=c.contact_id WHERE c.id=?").bind(conversationId).first();
       if(!target?.wa_id)return json({error:"Conversation or WhatsApp recipient not found"},404);
-      try{const result=await sendWhatsAppText(env,target.wa_id,body,conversationId);return json({ok:true,messageId:result.messages?.[0]?.id||null})}
+      try{const result=await sendWhatsAppText(env,target.wa_id,body,conversationId,session.sub);return json({ok:true,messageId:result.messages?.[0]?.id||null})}
       catch(error){console.error("WhatsApp send failed",String(error?.message||error));return json({error:error?.message||"WhatsApp API rejected the message"},502)}
     }
     if(request.method==="GET"&&path.startsWith("/api/conversations/")&&path.endsWith("/messages")){
       const conversationId=decodeURIComponent(path.slice("/api/conversations/".length,-"/messages".length));
-      const {results}=await env.DB.prepare("SELECT id,direction,message_type,body,status,created_at FROM messages WHERE conversation_id=? ORDER BY created_at ASC LIMIT 300").bind(conversationId).all();
+      const {results}=await env.DB.prepare("SELECT id,direction,message_type,body,status,created_at,raw_json FROM messages WHERE conversation_id=? ORDER BY created_at ASC LIMIT 300").bind(conversationId).all();
       await env.DB.prepare("UPDATE conversations SET unread_count=0 WHERE id=?").bind(conversationId).run();
       return json({messages:results});
     }
