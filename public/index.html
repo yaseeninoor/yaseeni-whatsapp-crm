@@ -254,6 +254,20 @@ button{min-height:42px;touch-action:manipulation}
 #setupBox .field{margin:14px 0}
 @media(max-width:520px){.auth{margin:clamp(22px,8vh,70px) auto 24px!important;border-radius:24px!important}.login-brand h1{font-size:23px}}
 
+
+/* Bottom navigation: Chats is the primary conversation destination */
+.mobile-nav-item .nav-count{display:inline-grid;place-items:center;min-width:17px;height:17px;padding:0 5px;border-radius:20px;background:#00a884;color:#062b22;font-size:10px;font-weight:800;line-height:1}
+@media(max-width:700px){
+ .mobile-nav-item[data-nav="inbox"] .nav-icon{font-size:0}
+ .mobile-nav-item[data-nav="inbox"] .nav-icon:before{content:"";display:block;width:21px;height:21px;background:currentColor;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21 11.5a8.4 8.4 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8A8.5 8.5 0 0 1 8.7 3.9a8.4 8.4 0 0 1 3.8-.9h.5a8.5 8.5 0 0 1 8 8z'/%3E%3C/svg%3E") center/contain no-repeat}
+ #dashboard>.card:first-child{padding:16px}
+ #dashboard .stats{gap:8px}
+ #dashboard .stat{padding:12px;min-height:86px}
+ #dashboard .stat strong{font-size:23px}
+ #workspaceCard{padding:12px}
+ #workspaceCard>h2{margin:0 0 10px}
+ #workspaceCard>.field{margin:0 0 8px}
+}
 </style></head><body>
 <section class="card auth" id="auth">
 <div class="login-brand"><div class="logo">Y</div><div><span class="login-kicker">PRIVATE TEAM WORKSPACE</span><h1>Yaseeni CRM</h1></div></div><p class="muted login-intro">Your conversations, contacts and bookings — all in one secure place.</p>
@@ -269,7 +283,7 @@ button{min-height:42px;touch-action:manipulation}
 <section class="card" id="aiAgentPanel"><div class="top"><div><h2>🤖 AI Agent & Training</h2><p class="muted">Teach your assistant with approved business information, then enable automatic WhatsApp replies.</p></div><span id="aiState" class="pill">Loading…</span></div><div class="field"><label>AI instructions</label><textarea id="aiPrompt" rows="3" style="width:100%;padding:12px;border-radius:10px;background:#202c33;color:#e9edef;border:1px solid #35464f" placeholder="Example: Reply politely in Tamil, English or Arabic. Keep replies short. Never guess prices."></textarea></div><div class="top"><button class="secondary" id="saveAiPrompt">Save instructions</button><button id="aiToggle" class="secondary">Enable auto-reply</button></div><p class="notice">Auto-reply is OFF by default. Enable it only after adding and checking training information. The AI replies to new text messages; duplicate webhook deliveries are ignored.</p><hr style="border-color:#26353d;width:100%;margin:12px 0"><h2>Teach the AI</h2><div class="field"><label>Topic / title</label><input id="knowledgeTitle" placeholder="Business hours, services, prices, FAQs…"></div><div class="field"><label>Training information</label><textarea id="knowledgeContent" rows="5" style="width:100%;padding:12px;border-radius:10px;background:#202c33;color:#e9edef;border:1px solid #35464f" placeholder="Write the facts and answers the AI should learn. Do not add passwords or private customer data."></textarea></div><button id="teachAi">Save training information</button><div id="knowledgeList" class="crm-notes" style="margin-top:14px"></div><div class="error" id="aiError" role="status"></div></section><section class="card hidden" id="teamPanel"><div class="top"><div><h2>Team Management</h2><p class="muted">Maximum 4 accounts including the owner.</p></div><button class="secondary small" id="reloadTeam">Refresh</button></div>
 <div id="adminList"></div><h2 style="margin-top:24px">Add Admin</h2><div class="formgrid"><div class="field"><label>New username</label><input id="newUsername" placeholder="e.g. admin02" autocomplete="off"></div><div class="field"><label>Temporary password (12+ characters)</label><input id="newPassword" type="password" placeholder="Create a strong password" autocomplete="new-password"></div></div><button id="addAdmin">Create Admin</button><p class="notice">Share the temporary password securely with the admin. It is never displayed again.</p><div class="error" id="teamError"></div></section>
 <nav class="mobile-bottom-nav" id="mobileBottomNav" aria-label="Main navigation">
-<button type="button" class="mobile-nav-item active" data-nav="inbox"><span class="nav-icon">▤</span><span>Inbox</span></button>
+<button type="button" class="mobile-nav-item active" data-nav="inbox"><span class="nav-icon">message-circle</span><span>Chats</span><span class="nav-count hidden" id="mobileUnreadCount">0</span></button>
 <button type="button" class="mobile-nav-item" data-nav="contacts"><span class="nav-icon">♙</span><span>Contacts</span></button>
 <button type="button" class="mobile-nav-item" data-nav="awniyya"><span class="nav-icon">▣</span><span>Bookings</span></button>
 <button type="button" class="mobile-nav-item" data-nav="settings"><span class="nav-icon">⚙</span><span>Settings</span></button>
@@ -293,7 +307,7 @@ async function loadInbox(keepThread=false){
  head.append(filters);list.append(head);const listHost=el("div","chat-list");list.append(listHost);
  const status=el("div","inbox-status","Conversations update when you refresh the inbox.");list.append(status);
  shell.append(list,pane);host.append(shell);
- try{const d=await api("/api/conversations");inboxData=d.conversations||[];renderConversationList();
+ try{const d=await api("/api/conversations");inboxData=d.conversations||[];updateMobileUnreadBadge();renderConversationList();
    if(keepThread&&activeConversation){const c=inboxData.find(x=>x.id===activeConversation.id);if(c)await loadThread(c.id,c.name||c.phone||"Contact",true);else showEmptyChat(pane)}
    else showEmptyChat(pane);
  }catch(e){listHost.textContent=e.message;showEmptyChat(pane)}
@@ -475,9 +489,10 @@ $("showAnalytics").onclick=async()=>{const host=$("workspace");host.replaceChild
 $("workspaceMenu").onchange=()=>{const v=$("workspaceMenu").value;if(v==="inbox")$("showInbox").click();else if(v==="contacts")$("showContacts").click();else if(v==="analytics")$("showAnalytics").click();else if(v==="awniyya")$("showAwniyya").click();else if(v==="ai"||v==="team"){const el=$(v==="ai"?"aiAgentPanel":"teamPanel");if(el.classList.contains("hidden")){alert("This section is available to the owner account only.");return}el.scrollIntoView({behavior:"smooth",block:"start"})}};
 
 function setMobileNavActive(key){document.querySelectorAll(".mobile-nav-item").forEach(b=>{const active=b.dataset.nav===key;b.classList.toggle("active",active);if(active)b.setAttribute("aria-current","page");else b.removeAttribute("aria-current")})}
+function updateMobileUnreadBadge(){const badge=$("mobileUnreadCount");if(!badge)return;const total=inboxData.reduce((sum,c)=>sum+Math.max(0,Number(c.unread_count)||0),0);badge.textContent=total>99?"99+":String(total);badge.classList.toggle("hidden",total===0)}
 document.querySelectorAll(".mobile-nav-item").forEach(btn=>btn.addEventListener("click",()=>{
  const key=btn.dataset.nav;
- if(key==="inbox"){$("showInbox").click();$("workspaceMenu").value="inbox";setMobileNavActive(key)}
+ if(key==="inbox"){$("showInbox").click();$("workspaceMenu").value="inbox";setMobileNavActive(key);window.scrollTo({top:0,behavior:"smooth"})}
  else if(key==="contacts"){$("showContacts").click();$("workspaceMenu").value="contacts";setMobileNavActive(key)}
  else if(key==="awniyya"){$("showAwniyya").click();$("workspaceMenu").value="awniyya";setMobileNavActive(key)}
  else if(key==="settings"){
