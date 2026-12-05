@@ -295,6 +295,15 @@ async function handle(request,env) {
     const session=await readSession(request,env);
     if(!session)return json({error:"Unauthorized"},401);
     await ensureCrmFeatures(env);
+    const awniyyaStatusMatch=path.match(/^\/api\/awniyya\/enquiries\/([^/]+)$/);
+    if(awniyyaStatusMatch&&request.method==="PATCH"){
+      let data;try{data=await request.json()}catch{return json({error:"Invalid JSON"},400)}
+      const status=String(data.status||"");
+      if(!["new","pending","confirmed","completed","cancelled"].includes(status))return json({error:"Invalid booking status"},400);
+      const result=await env.DB.prepare("UPDATE awniyya_travel_enquiries SET status=?,updated_at=datetime('now') WHERE id=? AND business_id='awniyya'").bind(status,decodeURIComponent(awniyyaStatusMatch[1])).run();
+      if(!result.meta?.changes)return json({error:"Enquiry not found"},404);
+      return json({ok:true,status});
+    }
     if(path==="/api/awniyya/enquiries"&&request.method==="GET"){
       const status=url.searchParams.get("status");
       const sql=status
