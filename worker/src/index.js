@@ -30,7 +30,8 @@ async function ensureCrmFeatures(env) {
   await env.DB.batch([
     env.DB.prepare("CREATE TABLE IF NOT EXISTS conversation_meta (conversation_id TEXT PRIMARY KEY, assigned_to TEXT, tags_json TEXT NOT NULL DEFAULT '[]', updated_at TEXT NOT NULL DEFAULT (datetime('now')) )"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS conversation_notes (id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL, admin_username TEXT NOT NULL, note TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')) )"),
-    env.DB.prepare("CREATE TABLE IF NOT EXISTS quick_replies (id TEXT PRIMARY KEY, title TEXT NOT NULL, body TEXT NOT NULL, created_by TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')) )")
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS quick_replies (id TEXT PRIMARY KEY, title TEXT NOT NULL, body TEXT NOT NULL, created_by TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')) )"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS followup_reminders (id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL, admin_username TEXT NOT NULL, note TEXT NOT NULL, due_at TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', created_at TEXT NOT NULL DEFAULT (datetime('now')), completed_at TEXT)")
   ]);
 }
 
@@ -121,6 +122,34 @@ async function sendWhatsAppText(env, to, body, conversationId, sender="AIR") {
       .bind(id("msg"),conversationId,result.messages?.[0]?.id||null,outboundBody,JSON.stringify({...result,crm_sender:safeSender})).run();
     await env.DB.prepare("UPDATE conversations SET last_message_at=datetime('now'),updated_at=datetime('now'),status='open' WHERE id=?").bind(conversationId).run();
   }
+  return result;
+}
+async function sendWhatsAppMedia(env,to,conversationId,file,sender="Team"){
+  if(!env.META_ACCESS_TOKEN||!env.META_PHONE_NUMBER_ID||!env.META_GRAPH_VERSION)throw new Error("WhatsApp API credentials are not configured");
+  const mime=file.type||"application/octet-stream";
+  let type;
+  if(["image/jpeg","image/png"].includes(mime))type="image";
+  else if(mime==="application/pdf")type="document";
+  else if(mime.startsWith("audio/"))type="audio";
+  else throw new Error("Only JPG, PNG, PDF and audio files are supported");
+  const graph="https://graph.facebook.com/"+encodeURIComponent(env.META_GRAPH_VERSION)+"/"+encodeURIComponent(env.META_PHONE_NUMBER_ID);
+  const form=new FormData();form.append("messaging_product","whatsapp");form.append("file",file,file.name||"attachment");
+  const uploaded=await fetch(graph+"/media",{method:"POST",headers:{authorization:"Bearer "+env.META_ACCESS_TOKEN},body:form});
+  const mediaResult=await uploaded.json().catch(()=>({}));
+  if(!uploaded.ok||!mediaResult.id)throw new Error(mediaResult.error?.message||"WhatsApp media upload failed");
+  const payload={messaging_product:"whatsapp",recipient_type:"individual",to,type};
+  if(type==="image")payload.image={id:mediaResult.id,caption:"📎 "+(file.name||"Image")};
+  if(type==="document")payload.document={id:mediaResult.id,filename:file.name||"document.pdf",caption:"📎 "+(file.name||"Document")};
+  if(type==="audio")payload.audio={id:mediaResult.id};
+  const response=await fetch(graph+"/messages",{method:"POST",headers:{authorization:"Bearer "+env.META_ACCESS_TOKEN,"content-type":"application/json"},body:JSON.stringify(payload)});
+  const result=await response.json().catch(()=>({}));
+  if(!response.ok)throw new Error(result.error?.message||"WhatsApp rejected the media message");
+  const safeName=String(file.name||"attachment").slice(0,180);
+  const raw={...result,crm_sender:String(sender||"Team").slice(0,40),crm_filename:safeName,media_id:mediaResult.id,mime_type:mime};
+  const body=type==="audio"?"Audio message":safeName;
+  await env.DB.prepare("INSERT INTO messages(id,conversation_id,wa_message_id,direction,message_type,body,status,raw_json) VALUES(?,?,?,'outbound',?,?, 'sent',?)")
+    .bind(id("msg"),conversationId,result.messages?.[0]?.id||null,type,body,JSON.stringify(raw)).run();
+  await env.DB.prepare("UPDATE conversations SET last_message_at=datetime('now'),updated_at=datetime('now'),status='open' WHERE id=?").bind(conversationId).run();
   return result;
 }
 async function handleAwniyyaBooking(env, value, conversationId, body) {
@@ -508,6 +537,44 @@ async function handle(request,env) {
         return json({ok:true});
       }
       return json({error:"Not found"},404);
+    }
+    if(request.method==="POST"&&path.startsWith("/api/conversations/")&&path.endsWith("/media")){
+      const conversationId=decodeURIComponent(path.slice("/api/conversations/".length,-"/media".length));
+      const target=await env.DB.prepare("SELECT p.wa_id FROM conversations c JOIN contacts p ON p.id=c.contact_id WHERE c.id=?").bind(conversationId).first();
+      if(!target?.wa_id)return json({error:"Conversation or WhatsApp recipient not found"},404);
+      let form;try{form=await request.formData()}catch{return json({error:"Invalid upload"},400)}
+      const file=form.get("file");
+      if(!file||typeof file.arrayBuffer!=="function")return json({error:"Choose a file to upload"},400);
+      if(file.size<1||file.size>16*1024*1024)return json({error:"File must be smaller than 16 MB"},400);
+      try{const result=await sendWhatsAppMedia(env,target.wa_id,conversationId,file,session.sub);return json({ok:true,messageId:result.messages?.[0]?.id||null})}
+      catch(error){console.error("WhatsApp media send failed",String(error?.message||error));return json({error:error?.message||"Media send failed"},502)}
+    }
+    if(path.startsWith("/api/conversations/")&&path.endsWith("/reminders")){
+      const conversationId=decodeURIComponent(path.slice("/api/conversations/".length,-"/reminders".length));
+      if(request.method==="GET"){
+        const {results}=await env.DB.prepare("SELECT id,note,due_at,status,created_at,completed_at FROM followup_reminders WHERE conversation_id=? ORDER BY CASE status WHEN 'pending' THEN 0 ELSE 1 END,due_at ASC LIMIT 50").bind(conversationId).all();
+        return json({reminders:results});
+      }
+      if(request.method==="POST"){
+        let data;try{data=await request.json()}catch{return json({error:"Invalid JSON"},400)}
+        const note=String(data.note||"").trim().slice(0,240),dueAt=String(data.dueAt||"");
+        const date=Date.parse(dueAt);
+        if(!note||!Number.isFinite(date))return json({error:"Reminder note and valid date/time are required"},400);
+        if(date<Date.now()-60000)return json({error:"Choose a future reminder time"},400);
+        const exists=await env.DB.prepare("SELECT id FROM conversations WHERE id=?").bind(conversationId).first();
+        if(!exists)return json({error:"Conversation not found"},404);
+        const rid=id("rem");
+        await env.DB.prepare("INSERT INTO followup_reminders(id,conversation_id,admin_username,note,due_at) VALUES(?,?,?,?,?)").bind(rid,conversationId,session.sub,note,new Date(date).toISOString()).run();
+        return json({ok:true,id:rid});
+      }
+    }
+    if(request.method==="PATCH"&&path.startsWith("/api/reminders/")){
+      const reminderId=decodeURIComponent(path.slice("/api/reminders/".length));
+      let data;try{data=await request.json()}catch{return json({error:"Invalid JSON"},400)}
+      if(data.status!=="done"&&data.status!=="pending")return json({error:"Invalid reminder status"},400);
+      const result=await env.DB.prepare("UPDATE followup_reminders SET status=?,completed_at=CASE WHEN ?='done' THEN datetime('now') ELSE NULL END WHERE id=?").bind(data.status,data.status,reminderId).run();
+      if(!Number(result.meta?.changes||0))return json({error:"Reminder not found"},404);
+      return json({ok:true});
     }
     if(request.method==="GET"&&path==="/api/contacts"){
       const {results}=await env.DB.prepare("SELECT id,name,phone,wa_id,opt_in_status,created_at FROM contacts ORDER BY COALESCE(name,phone,wa_id) LIMIT 250").all();
