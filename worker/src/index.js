@@ -34,6 +34,10 @@ async function ensureCrmFeatures(env) {
   ]);
 }
 
+async function ensureBusinessRouting(env) {
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS conversation_business_assignments (conversation_id TEXT PRIMARY KEY,business_id TEXT NOT NULL DEFAULT 'yaseeni',assigned_by TEXT,updated_at TEXT NOT NULL DEFAULT (datetime('now')),FOREIGN KEY (business_id) REFERENCES businesses(id))").run();
+  await env.DB.prepare("INSERT OR IGNORE INTO conversation_business_assignments(conversation_id,business_id) SELECT id,'yaseeni' FROM conversations").run();
+}
 async function passwordHash(password, salt) {
   const material = await crypto.subtle.importKey("raw", enc.encode(password), "PBKDF2", false, ["deriveBits"]);
   const bits = await crypto.subtle.deriveBits({ name:"PBKDF2", salt, iterations:100000, hash:"SHA-256" }, material, 256);
@@ -146,6 +150,8 @@ async function saveIncomingMessage(env, value) {
     .bind(contactId,from,from,value.contacts?.[0]?.profile?.name||null).run();
   await env.DB.prepare(`INSERT INTO conversations (id,contact_id,last_message_at) VALUES (?,?,datetime('now'))
     ON CONFLICT(id) DO UPDATE SET last_message_at=datetime('now'),updated_at=datetime('now'),unread_count=unread_count+1`).bind(conversationId,contactId).run();
+  await ensureBusinessRouting(env);
+  await env.DB.prepare("INSERT OR IGNORE INTO conversation_business_assignments(conversation_id,business_id) VALUES(?,'yaseeni')").bind(conversationId).run();
   const body=value.text?.body||value.button?.text||value.interactive?.button_reply?.title||value.interactive?.list_reply?.title||null;
   const inserted=await env.DB.prepare(`INSERT OR IGNORE INTO messages (id,conversation_id,wa_message_id,direction,message_type,body,raw_json)
     VALUES (?,?,?,'inbound',?,?,?)`).bind(id("msg"),conversationId,messageId,value.type||"unknown",body,JSON.stringify(value)).run();
@@ -238,6 +244,29 @@ async function handle(request,env) {
     const session=await readSession(request,env);
     if(!session)return json({error:"Unauthorized"},401);
     await ensureCrmFeatures(env);
+    if(path==="/api/businesses"&&request.method==="GET"){
+      await ensureBusinessRouting(env);
+      const {results}=await env.DB.prepare("SELECT id,name,slug,phone_number FROM businesses WHERE is_active=1 ORDER BY CASE id WHEN 'yaseeni' THEN 0 ELSE 1 END,name").all();
+      return json({businesses:results});
+    }
+    if(path.startsWith("/api/conversations/")&&path.endsWith("/business")){
+      await ensureBusinessRouting(env);
+      const cid=decodeURIComponent(path.slice("/api/conversations/".length,-"/business".length));
+      if(request.method==="GET"){
+        const assignment=await env.DB.prepare("SELECT a.business_id,b.name FROM conversation_business_assignments a JOIN businesses b ON b.id=a.business_id WHERE a.conversation_id=?").bind(cid).first();
+        return json({assignment:assignment||{business_id:"yaseeni",name:"Yaseeni"}});
+      }
+      if(request.method==="PATCH"){
+        let data;try{data=await request.json()}catch{return json({error:"Invalid JSON"},400)}
+        const businessId=String(data.businessId||"");
+        const business=await env.DB.prepare("SELECT id,name FROM businesses WHERE id=? AND is_active=1").bind(businessId).first();
+        if(!business)return json({error:"Choose a valid active business"},400);
+        const exists=await env.DB.prepare("SELECT id FROM conversations WHERE id=?").bind(cid).first();
+        if(!exists)return json({error:"Conversation not found"},404);
+        await env.DB.prepare("INSERT INTO conversation_business_assignments(conversation_id,business_id,assigned_by,updated_at) VALUES(?,?,?,datetime('now')) ON CONFLICT(conversation_id) DO UPDATE SET business_id=excluded.business_id,assigned_by=excluded.assigned_by,updated_at=datetime('now')").bind(cid,businessId,session.sub).run();
+        return json({ok:true,businessId,businessName:business.name});
+      }
+    }
     if(path==="/api/ai/settings"){
       await ensureAiTables(env);
       if(request.method==="GET"){
