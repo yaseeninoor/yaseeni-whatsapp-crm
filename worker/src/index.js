@@ -93,20 +93,22 @@ async function runAutoReply(env, value, conversationId) {
   await ensureAiTables(env);
   const settings=await env.DB.prepare("SELECT enabled,system_prompt FROM ai_agent_settings WHERE id=1").first();
   if(!settings?.enabled)return;
-  if(!env.EMS_SEARCH){
-    console.error("PDF RAG unavailable: EMS_SEARCH binding is missing");
+  const pdfSearch=env.EMS_SEARCH||env.AI_SEARCH;
+  if(!pdfSearch){
+    console.error("PDF RAG unavailable: both EMS_SEARCH and AI_SEARCH bindings are missing");
     await sendWhatsAppText(env,value.from,"இந்த நேரத்தில் எங்கள் PDF ஆதாரங்களை அணுக முடியவில்லை. எங்கள் குழுவினர் உதவுவார்கள்.",conversationId,"AIR");
     return;
   }
   let chunks=[];
   try{
-    const found=await env.EMS_SEARCH.search({
-      messages:[{role:"user",content:body.slice(0,3000)}],
-      ai_search_options:{retrieval:{retrieval_type:"hybrid",match_threshold:0.25,max_num_results:6,context_expansion:1}}
+    const found=await pdfSearch.search({
+      query:body.slice(0,3000),
+      ai_search_options:{retrieval:{retrieval_type:"hybrid",match_threshold:0.1,max_num_results:6,context_expansion:1}}
     });
     chunks=(found?.chunks||[]).filter(x=>String(x.text||"").trim()).slice(0,6);
+    if(!chunks.length)console.warn("PDF search returned zero chunks",JSON.stringify({searchQuery:found?.search_query||body.slice(0,120),errors:found?.errors||[]}));
   }catch(error){
-    console.error("EMS PDF search failed",String(error?.message||error));
+    console.error("EMS PDF search failed",String(error?.stack||error?.message||error));
     await sendWhatsAppText(env,value.from,"மன்னிக்கவும், PDF ஆதாரங்களைத் தேடும்போது சிக்கல் ஏற்பட்டது. எங்கள் குழுவினர் உதவுவார்கள்.",conversationId,"AIR");
     return;
   }
