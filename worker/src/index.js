@@ -413,9 +413,16 @@ async function handle(request,env) {
       return json({messages:results});
     }
     if(request.method==="GET"&&path==="/api/conversations"){
-      const {results}=await env.DB.prepare(`SELECT c.id,c.status,c.unread_count,c.last_message_at,p.name,p.phone,
+      await ensureBusinessRouting(env);
+      const businessId=String(url.searchParams.get("business")||"all");
+      const {results}=await env.DB.prepare(\`SELECT c.id,c.status,c.unread_count,c.last_message_at,p.name,p.phone,
+        COALESCE(a.business_id,'yaseeni') AS business_id,b.name AS business_name,
         (SELECT body FROM messages m WHERE m.conversation_id=c.id ORDER BY m.created_at DESC LIMIT 1) AS last_message
-        FROM conversations c JOIN contacts p ON p.id=c.contact_id ORDER BY COALESCE(c.last_message_at,c.updated_at) DESC LIMIT 100`).all();
+        FROM conversations c JOIN contacts p ON p.id=c.contact_id
+        LEFT JOIN conversation_business_assignments a ON a.conversation_id=c.id
+        LEFT JOIN businesses b ON b.id=COALESCE(a.business_id,'yaseeni')
+        WHERE (?='all' OR COALESCE(a.business_id,'yaseeni')=?)
+        ORDER BY COALESCE(c.last_message_at,c.updated_at) DESC LIMIT 250\`).bind(businessId,businessId).all();
       return json({conversations:results});
     }
     return json({error:"Not found"},404);
