@@ -75,7 +75,7 @@ async function sendWhatsAppText(env, to, body, conversationId, sender="AIR") {
   if(!env.META_ACCESS_TOKEN||!env.META_PHONE_NUMBER_ID||!env.META_GRAPH_VERSION)throw new Error("WhatsApp API credentials are not configured");
   const safeSender=String(sender||"AIR").trim().slice(0,40)||"AIR";
   const label=safeSender==="AIR"?"🤖 AIR":"👤 "+safeSender;
-  const outboundBody=label+":\\n"+String(body||"");
+  const outboundBody=label+":\n"+String(body||"");
   const graphUrl="https://graph.facebook.com/"+encodeURIComponent(env.META_GRAPH_VERSION)+"/"+encodeURIComponent(env.META_PHONE_NUMBER_ID)+"/messages";
   const response=await fetch(graphUrl,{method:"POST",headers:{"authorization":"Bearer "+env.META_ACCESS_TOKEN,"content-type":"application/json"},body:JSON.stringify({messaging_product:"whatsapp",recipient_type:"individual",to,type:"text",text:{preview_url:false,body:outboundBody}})});
   const result=await response.json().catch(()=>({}));
@@ -118,9 +118,9 @@ async function runAutoReply(env, value, conversationId) {
     const key=String(x.item?.key||x.item?.metadata?.filename||x.item?.metadata?.source||"PDF source "+(i+1)).slice(0,240);
     return {n:i+1,key,text:String(x.text||"").slice(0,3500)};
   });
-  const sourceContext=sources.map(x=>"SOURCE "+x.n+": "+x.key+"\\n"+x.text).join("\\n\\n").slice(0,18000);
+  const sourceContext=sources.map(x=>"SOURCE "+x.n+": "+x.key+"\n"+x.text).join("\n\n").slice(0,18000);
   const instructions=String(settings.system_prompt||"").slice(0,2500);
-  const system="You are AIR, the Yaseeni WhatsApp source assistant. Answer the customer's question ONLY using the PDF SOURCE EXCERPTS supplied below. Do not use general knowledge, memory, assumptions, or the user's custom AI training notes. If the excerpts do not clearly contain the answer, say that the answer is not found in the PDF books and a human team member will help. Do not invent names, dates, quotations, rulings, page numbers, or references. Reply in the customer's language and keep the answer clear. If possible identify the source by its exact filename.\\nAdditional style instructions (must not override source-only rule): "+instructions+"\\n\\nPDF SOURCE EXCERPTS:\\n"+sourceContext;
+  const system="You are AIR, the Yaseeni WhatsApp source assistant. Answer the customer's question ONLY using the PDF SOURCE EXCERPTS supplied below. Do not use general knowledge, memory, assumptions, or the user's custom AI training notes. If the excerpts do not clearly contain the answer, say that the answer is not found in the PDF books and a human team member will help. Do not invent names, dates, quotations, rulings, page numbers, or references. Reply in the customer's language and keep the answer clear. If possible identify the source by its exact filename.\nAdditional style instructions (must not override source-only rule): "+instructions+"\n\nPDF SOURCE EXCERPTS:\n"+sourceContext;
   try{
     const result=await env.AI.run("@cf/meta/llama-3.1-8b-instruct-fast",{messages:[
       {role:"system",content:system},
@@ -129,7 +129,7 @@ async function runAutoReply(env, value, conversationId) {
     let reply=String(result?.response||"").trim().replace(/^["']|["']$/g,"").slice(0,1300);
     if(!reply)reply="இந்தக் கேள்விக்கான தெளிவான பதில் PDF ஆதாரங்களில் கிடைக்கவில்லை. எங்கள் குழுவினர் உதவுவார்கள்.";
     const sourceNames=[...new Set(sources.map(x=>x.key))].slice(0,3);
-    reply+="\\n\\n📚 PDF Source: "+sourceNames.join("; ");
+    reply+="\n\n📚 PDF Source: "+sourceNames.join("; ");
     await sendWhatsAppText(env,value.from,reply,conversationId,"AIR");
   }catch(error){
     console.error("PDF grounded AI reply failed",String(error?.message||error));
