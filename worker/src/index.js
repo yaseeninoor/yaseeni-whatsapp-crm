@@ -75,6 +75,38 @@ async function ensureAiTables(env) {
     env.DB.prepare("INSERT OR IGNORE INTO ai_knowledge(id,title,content,created_by) VALUES('awniyya-website-v1','Awniyya Travels — official website information',?,'system')").bind(AWNIYYA_WEBSITE_KNOWLEDGE)
   ]);
 }
+async function sendWhatsAppMenu(env, to, conversationId) {
+  if(!env.META_ACCESS_TOKEN||!env.META_PHONE_NUMBER_ID||!env.META_GRAPH_VERSION)throw new Error("WhatsApp API credentials are not configured");
+  const graphUrl="https://graph.facebook.com/"+encodeURIComponent(env.META_GRAPH_VERSION)+"/"+encodeURIComponent(env.META_PHONE_NUMBER_ID)+"/messages";
+  const interactive={
+    type:"list",
+    header:{type:"text",text:"AIR | Yaseeni & Awniyya"},
+    body:{text:"வணக்கம்! 😊 எங்கள் சேவையைத் தேர்வு செய்யுங்கள். கீழே உள்ள Open Menu பொத்தானை அழுத்தவும்."},
+    footer:{text:"Choose one option"},
+    action:{button:"Open Menu",sections:[
+      {title:"Awniyya Travels",rows:[
+        {id:"menu_book_cab",title:"Book a Cab",description:"Taxi, airport pickup and trips"},
+        {id:"menu_travel_info",title:"Travel Services",description:"Ask about travel services"},
+        {id:"menu_booking_help",title:"Booking Help",description:"Existing booking or enquiry"}
+      ]},
+      {title:"Yaseeni Support",rows:[
+        {id:"menu_yaseeni",title:"Yaseeni Services",description:"Website and general support"},
+        {id:"menu_human",title:"Talk to Our Team",description:"Request a team member"}
+      ]}
+    ]}
+  };
+  const response=await fetch(graphUrl,{method:"POST",headers:{"authorization":"Bearer "+env.META_ACCESS_TOKEN,"content-type":"application/json"},body:JSON.stringify({messaging_product:"whatsapp",recipient_type:"individual",to,type:"interactive",interactive})});
+  const result=await response.json().catch(()=>({}));
+  if(!response.ok)throw new Error(result.error?.message||"WhatsApp interactive menu was rejected");
+  if(conversationId){
+    const textBody="AIR: Main menu sent (interactive list)";
+    await env.DB.prepare("INSERT INTO messages(id,conversation_id,wa_message_id,direction,message_type,body,status,raw_json) VALUES(?,?,?,'outbound','interactive',?,'sent',?)")
+      .bind(id("msg"),conversationId,result.messages?.[0]?.id||null,textBody,JSON.stringify(result)).run();
+    await env.DB.prepare("UPDATE conversations SET last_message_at=datetime('now'),updated_at=datetime('now'),status='open' WHERE id=?").bind(conversationId).run();
+  }
+  console.log("AIR interactive menu sent",JSON.stringify({conversationId,to}));
+  return result;
+}
 async function sendWhatsAppText(env, to, body, conversationId, sender="AIR") {
   if(!env.META_ACCESS_TOKEN||!env.META_PHONE_NUMBER_ID||!env.META_GRAPH_VERSION)throw new Error("WhatsApp API credentials are not configured");
   const safeSender=String(sender||"AIR").trim().slice(0,40)||"AIR";
@@ -156,12 +188,38 @@ async function handleAwniyyaBooking(env, value, conversationId, body) {
   return {handled:true};
 }
 async function runAutoReply(env, value, conversationId) {
-  const body=String(value.text?.body||"").trim();
-  if(!body){console.log("AIR skipped: empty or non-text message.");return;}
-  if(!env.AI){console.error("AIR unavailable: Workers AI binding AI is missing.");return;}
+  const selection=String(value.interactive?.list_reply?.id||value.interactive?.button_reply?.id||"").trim();
+  const body=String(value.text?.body||value.interactive?.list_reply?.title||value.interactive?.button_reply?.title||"").trim();
+  if(!body&&!selection){console.log("AIR skipped: empty or unsupported message.");return;}
   await ensureAiTables(env);
   const settings=await env.DB.prepare("SELECT enabled,system_prompt FROM ai_agent_settings WHERE id=1").first();
   if(!settings?.enabled){console.log("AIR skipped: auto-reply is disabled in CRM settings.");return;}
+  if(selection==="menu_book_cab"){
+    const booking=await handleAwniyyaBooking(env,value,conversationId,"Book cab");
+    if(booking.handled)return;
+  }
+  if(selection==="menu_travel_info"){
+    await sendWhatsAppText(env,value.from,"Awniyya Travels-க்கு வரவேற்கிறோம்! 😊 Cab booking, airport pickup/drop மற்றும் பயண enquiry-க்கு உதவுகிறோம். Booking தொடங்க Book a Cab-ஐ தேர்வு செய்யுங்கள் அல்லது MENU என அனுப்புங்கள்.",conversationId,"AIR");
+    await sendWhatsAppMenu(env,value.from,conversationId);
+    return;
+  }
+  if(selection==="menu_booking_help"){
+    await sendWhatsAppText(env,value.from,"உங்கள் ஏற்கனவே உள்ள booking / enquiry பற்றி உதவி வேண்டுமா? உங்கள் booking reference அல்லது பயணத் தேதி மற்றும் பெயரை அனுப்புங்கள். எங்கள் குழு சரிபார்த்து உதவும்.",conversationId,"AIR");
+    return;
+  }
+  if(selection==="menu_yaseeni"){
+    await sendWhatsAppText(env,value.from,"Yaseeni Support-க்கு வரவேற்கிறோம்! 😊 உங்கள் கேள்வியை எழுதுங்கள். எங்களிடம் பயிற்சி அளிக்கப்பட்ட தகவல்களின் அடிப்படையில் உதவுகிறேன்.",conversationId,"AIR");
+    return;
+  }
+  if(selection==="menu_human"){
+    await sendWhatsAppText(env,value.from,"எங்கள் குழுவினர் உங்களைத் தொடர்புகொள்ள உதவ, உங்கள் கேள்வி மற்றும் வசதியான தொடர்பு நேரத்தை அனுப்புங்கள். Awniyya Travels: +91 93614 72342",conversationId,"AIR");
+    return;
+  }
+  if(/^(hi|hello|hey|menu|start|வணக்கம்|ஹலோ|மெனு)$/i.test(body)){
+    await sendWhatsAppMenu(env,value.from,conversationId);
+    return;
+  }
+  if(!env.AI){console.error("AIR unavailable: Workers AI binding AI is missing.");return;}
   const booking=await handleAwniyyaBooking(env,value,conversationId,body);
   if(booking.handled)return;
   const {results:knowledge}=await env.DB.prepare("SELECT title,content FROM ai_knowledge ORDER BY created_at DESC LIMIT 100").all();
@@ -238,7 +296,7 @@ async function handle(request,env) {
         const saved=await saveIncomingMessage(env,{...message,contacts:value.contacts});
         received++;
         console.log("CRM inbound message",JSON.stringify({messageId:message.id||null,type:message.type||null,hasFrom:Boolean(message.from),inserted:saved.inserted,conversationId:saved.conversationId||null}));
-        if(saved.inserted&&message.type==="text"){
+        if(saved.inserted&&(message.type==="text"||message.type==="interactive")){
           try{await runAutoReply(env,{...message,contacts:value.contacts},saved.conversationId)}
           catch(error){console.error("AI auto-reply failed",JSON.stringify({messageId:message.id,error:String(error?.message||error)}))}
         }else if(!saved.inserted){
