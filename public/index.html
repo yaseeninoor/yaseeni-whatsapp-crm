@@ -68,6 +68,7 @@ async function loadInbox(keepThread=false){
    row.append(avatar,meta,right);row.onclick=()=>loadThread(c.id,name);listHost.append(row);
   });
  }
+ window.__renderConversationList=renderConversationList;
 }
 function showEmptyChat(pane){pane.replaceChildren();const box=el("div","chat-empty");const inner=el("div","");inner.append(el("div","","💬"),el("h2","","Your conversations"),el("p","muted","Select a customer on the left to view messages and reply."));box.append(inner);pane.append(box)}
 async function loadThread(id,name,insideRefresh=false){
@@ -115,26 +116,47 @@ async function loadThread(id,name,insideRefresh=false){
  pane.append(el("div","inbox-status","Replies outside WhatsApp's 24-hour customer service window require an approved template."));
 }
 let inboxAutoRefresh=null;
+let inboxRefreshBusy=false;
 let previousUnreadTotal=0;
+let activeMessagesSignature="";
+async function refreshActiveMessages(){
+ const current=activeConversation;
+ if(!current)return;
+ const host=$("workspace"),messages=host?.querySelector(".chat-pane .chat-messages");
+ if(!messages)return;
+ try{
+  const d=await api("/api/conversations/"+encodeURIComponent(current.id)+"/messages");
+  if(!activeConversation||activeConversation.id!==current.id)return;
+  const signature=JSON.stringify((d.messages||[]).map(m=>[m.id,m.body,m.status,m.created_at]));
+  if(signature===activeMessagesSignature)return;
+  const nearBottom=messages.scrollHeight-messages.scrollTop-messages.clientHeight<100;
+  const fragment=document.createDocumentFragment();
+  if(!d.messages?.length)fragment.append(el("p","muted","No messages in this conversation yet."));
+  (d.messages||[]).forEach(m=>{const bubble=el("div","bubble "+(m.direction==="outbound"?"out":"in")),body=el("div","bubble-body",m.body||("["+m.message_type+"]"));bubble.append(body,bubble.appendChild(el("div","bubble-foot",shortTime(m.created_at)+(m.direction==="outbound"&&m.status?" · "+m.status:""))));fragment.append(bubble)});
+  messages.replaceChildren(fragment);
+  activeMessagesSignature=signature;
+  if(nearBottom)messages.scrollTop=messages.scrollHeight;
+ }catch(error){console.warn("Message refresh failed",error)}
+}
 function startInboxAutoRefresh(){
  if(inboxAutoRefresh)clearInterval(inboxAutoRefresh);
  inboxAutoRefresh=setInterval(async()=>{
   const host=$("workspace");
-  if(!host||!host.querySelector(".inbox-shell"))return;
-  const composerInput=host.querySelector(".composer textarea");
-  const draft=composerInput?composerInput.value:"";
+  if(document.hidden||inboxRefreshBusy||!host||!host.querySelector(".inbox-shell"))return;
+  inboxRefreshBusy=true;
   try{
    const snapshot=await api("/api/conversations");
-   const unread=(snapshot.conversations||[]).reduce((n,c)=>n+Number(c.unread_count||0),0);
+   const next=snapshot.conversations||[];
+   const unread=next.reduce((n,c)=>n+Number(c.unread_count||0),0);
    if(unread>previousUnreadTotal&&previousUnreadTotal>0){
     try{if("Notification" in window&&Notification.permission==="granted")new Notification("New WhatsApp message",{body:"A customer message is waiting."})}catch{}
-    try{const C=window.AudioContext||window.webkitAudioContext;if(C){const c=new C(),o=c.createOscillator(),g=c.createGain();o.connect(g);g.connect(c.destination);o.frequency.value=880;g.gain.value=.035;o.start();o.stop(c.currentTime+.15)}}catch{}
    }
    previousUnreadTotal=unread;
-   await loadInbox(true);
-   const refreshedInput=host.querySelector(".composer textarea");
-   if(refreshedInput){refreshedInput.value=draft}
+   inboxData=next;
+   if(typeof window.__renderConversationList==="function")window.__renderConversationList();
+   if(activeConversation)await refreshActiveMessages();
   }catch(error){console.warn("Inbox auto-refresh failed",error)}
+  finally{inboxRefreshBusy=false}
  },10000);
 }
 async function loadContacts(){const host=$("workspace");host.replaceChildren();const title=document.createElement("h2");title.textContent="Contacts";host.append(title);const d=await api("/api/contacts");if(!d.contacts.length){const p=document.createElement("p");p.className="muted";p.textContent="No contacts yet. Contacts will appear when WhatsApp messages are received.";host.append(p);return}d.contacts.forEach(c=>{const row=document.createElement("div");row.className="admin";const n=document.createElement("strong");n.textContent=c.name||c.phone||c.wa_id;const meta=document.createElement("span");meta.className="pill";meta.textContent=c.phone||c.wa_id;row.append(n,meta);host.append(row)})}
