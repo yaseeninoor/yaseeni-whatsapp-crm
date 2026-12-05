@@ -314,7 +314,7 @@ button{min-height:42px;touch-action:manipulation}
 <script>
 let currentAdminUsername="";const $=id=>document.getElementById(id),showError=(id,m)=>$(id).textContent=m;
 async function api(path,data,method){const r=await fetch(path,{method:method||(data?"POST":"GET"),headers:data?{"content-type":"application/json"}:{},body:data?JSON.stringify(data):undefined,credentials:"same-origin"});const d=await r.json().catch(()=>({error:"Unexpected server response"}));if(!r.ok)throw new Error(d.error||"Request failed");return d}
-function showDash(d){currentAdminUsername=d.username||"";$("auth").classList.add("hidden");$("dashboard").classList.remove("hidden");$("who").textContent=d.username;if(d.role==="owner")$("teamPanel").classList.remove("hidden");else $("teamPanel").classList.add("hidden")};loadCrmNotifications();if(notificationRefreshTimer)clearInterval(notificationRefreshTimer);notificationRefreshTimer=setInterval(loadCrmNotifications,15000)
+function showDash(d){currentAdminUsername=d.username||"";$("auth").classList.add("hidden");$("dashboard").classList.remove("hidden");$("who").textContent=d.username;if(d.role==="owner")$("teamPanel").classList.remove("hidden");else $("teamPanel").classList.add("hidden");loadCrmNotifications();if(notificationRefreshTimer)clearInterval(notificationRefreshTimer);notificationRefreshTimer=setInterval(loadCrmNotifications,15000)}
 async function refresh(){const me=await api("/api/auth/me");showDash(me);try{const d=await api("/api/overview");$("contacts").textContent=d.contacts;$("open").textContent=d.openConversations;$("messages").textContent=d.messagesToday;$("team").textContent=d.teamMembers}catch(e){}if(me.role==="owner")await loadAdmins();await loadAiAgent()}
 
 let notificationRefreshTimer=null;
