@@ -1,0 +1,19 @@
+{
+  "name": "yaseeni-crm-mobile",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Yaseeni WhatsApp CRM mobile wrapper",
+  "scripts": {
+    "cap:sync": "cap sync",
+    "cap:android": "cap open android",
+    "cap:ios": "cap open ios"
+  },
+  "dependencies": {
+    "@capacitor/android": "^7.4.4",
+    "@capacitor/core": "^7.4.4",
+    "@capacitor/ios": "^7.4.4"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^7.4.4"
+  }
+}
