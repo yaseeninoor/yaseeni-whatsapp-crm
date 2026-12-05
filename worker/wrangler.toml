@@ -30,3 +30,24 @@ id = "e9f10f644a464752a61f7bd975ea2574"
 binding = "DB"
 database_name = "yaseeni-whatsapp-crm"
 database_id = "b8c4cf4a-b980-4b70-af6a-9dddc38944fb"
+
+# Preview environment configuration required by `wrangler preview`
+[previews]
+[[previews.d1_databases]]
+binding = "DB"
+database_id = "b8c4cf4a-b980-4b70-af6a-9dddc38944fb"
+
+[previews.observability]
+enabled = true
+head_sampling_rate = 1
+
+[previews.observability.logs]
+enabled = true
+head_sampling_rate = 1
+invocation_logs = true
+persist = true
+
+[previews.observability.traces]
+enabled = true
+head_sampling_rate = 1
+persist = true
