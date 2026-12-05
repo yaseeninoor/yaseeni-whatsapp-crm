@@ -25,28 +25,8 @@ binding = "AI"
 binding = "AI_MEMORY"
 id = "e9f10f644a464752a61f7bd975ea2574"
 
-# Existing AI Search instances
-[[ai_search]]
-binding = "AI_SEARCH"
-instance_name = "purple-dew-8d7f"
-
-[[ai_search]]
-binding = "EMS_SEARCH"
-instance_name = "purple-dew-8d7f"
-
-# Existing knowledge database
-[[d1_databases]]
-binding = "AI_YASEENI"
-database_name = "yaseeni-knowledge"
-database_id = "a6d11831-8bde-4507-a096-12e72b81efed"
-
 # CRM database
 [[d1_databases]]
 binding = "DB"
 database_name = "yaseeni-whatsapp-crm"
 database_id = "b8c4cf4a-b980-4b70-af6a-9dddc38944fb"
-
-# Existing PDF storage bucket
-[[r2_buckets]]
-binding = "PDF_STORAGE"
-bucket_name = "yaseenis-pdf-vault"
