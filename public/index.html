@@ -279,6 +279,16 @@ button{min-height:42px;touch-action:manipulation}
 .reminder-form{display:grid;gap:8px}
 .reminder-form input{min-height:40px;padding:8px 10px;border-radius:9px;background:#202c33;color:var(--white);border:1px solid #34474f}
 @media(max-width:700px){.composer{gap:6px;padding:8px}.media-attach{height:44px}.composer textarea{font-size:16px}.reminder-form{grid-template-columns:1fr}.crm-panel{max-height:30%}}
+
+.notification-bar{display:flex;gap:8px;align-items:center;justify-content:flex-end;flex-wrap:wrap;margin:0 0 14px}
+.notify-btn{position:relative;background:#233138;color:#e9edef;border:1px solid #34464f}
+.notify-count{position:absolute;top:-6px;right:-5px;min-width:19px;height:19px;border-radius:20px;background:#00a884;color:#062b22;font-size:11px;display:grid;place-items:center;padding:0 4px;font-weight:800}
+.notification-panel{background:#17252b;border:1px solid #34464f;border-radius:12px;padding:12px;margin:0 0 14px;display:grid;gap:8px}
+.notification-item{background:#202c33;border:1px solid #34464f;border-radius:10px;padding:10px;text-align:left;color:#e9edef;display:grid;gap:4px;width:100%}
+.notification-item.unread-item{border-left:3px solid #00a884}
+.notification-item small{color:#aebac1}
+.notification-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+@media(max-width:650px){.notification-bar{justify-content:stretch}.notification-bar button{flex:1}.notification-panel{max-height:42vh;overflow:auto}}
 </style></head><body>
 <section class="card auth" id="auth">
 <div class="login-brand"><div class="logo">Y</div><div><span class="login-kicker">PRIVATE TEAM WORKSPACE</span><h1>Yaseeni CRM</h1></div></div><p class="muted login-intro">Your conversations, contacts and bookings — all in one secure place.</p>
@@ -288,6 +298,7 @@ button{min-height:42px;touch-action:manipulation}
 <button class="secondary" id="toggle" style="width:100%;margin-top:12px">First time? Set up owner account</button><div class="error" id="authError" role="status"></div>
 </section>
 <main class="wrap hidden" id="dashboard">
+<div class="notification-bar"><button class="notify-btn" id="notificationBell" type="button">🔔 Notifications <span id="notificationCount" class="notify-count hidden">0</span></button><button class="secondary small" id="enablePush" type="button">Enable iPhone Push</button></div><section id="notificationPanel" class="notification-panel hidden" aria-live="polite"><div class="top"><strong>Notifications</strong><button class="secondary small" id="markNotificationsRead" type="button">Mark all read</button></div><div id="notificationList"></div><p class="notice" id="notificationHint">New WhatsApp messages will appear here.</p></section>
 <section class="card"><div class="top"><div><div class="logo">Y</div><h1>Welcome, <span id="who"></span></h1><p class="muted">Yaseeni CRM workspace</p></div><button class="secondary" id="logout">Sign out</button></div>
 <div class="stats"><div class="stat"><small>Total contacts</small><strong id="contacts">0</strong></div><div class="stat"><small>Open conversations</small><strong id="open">0</strong></div><div class="stat"><small>Messages today</small><strong id="messages">0</strong></div><div class="stat"><small>Team members</small><strong id="team">1</strong></div></div></section>
 <section class="card" id="workspaceCard"><div class="top"><h2>Workspace</h2><div class="admin-actions"><label for="workspaceMenu" class="muted">Open section</label><select id="workspaceMenu" class="secondary small" style="min-width:210px"><option value="">Select menu…</option><option value="inbox">WhatsApp Inbox</option><option value="contacts">Contacts</option><option value="analytics">Analytics</option><option value="awniyya">Awniyya Bookings</option><option value="ai">AI Agent & Training</option><option value="team">Team Management</option></select></div></div><div class="hidden" aria-hidden="true"><button id="showInbox" type="button"></button><button id="showContacts" type="button"></button><button id="showAnalytics" type="button"></button><button id="showAwniyya" type="button"></button></div><div id="workspace"><p class="muted">Choose Inbox or Contacts to view your WhatsApp CRM data.</p></div></section>
@@ -303,8 +314,37 @@ button{min-height:42px;touch-action:manipulation}
 <script>
 let currentAdminUsername="";const $=id=>document.getElementById(id),showError=(id,m)=>$(id).textContent=m;
 async function api(path,data,method){const r=await fetch(path,{method:method||(data?"POST":"GET"),headers:data?{"content-type":"application/json"}:{},body:data?JSON.stringify(data):undefined,credentials:"same-origin"});const d=await r.json().catch(()=>({error:"Unexpected server response"}));if(!r.ok)throw new Error(d.error||"Request failed");return d}
-function showDash(d){currentAdminUsername=d.username||"";$("auth").classList.add("hidden");$("dashboard").classList.remove("hidden");$("who").textContent=d.username;if(d.role==="owner")$("teamPanel").classList.remove("hidden");else $("teamPanel").classList.add("hidden")}
+function showDash(d){currentAdminUsername=d.username||"";$("auth").classList.add("hidden");$("dashboard").classList.remove("hidden");$("who").textContent=d.username;if(d.role==="owner")$("teamPanel").classList.remove("hidden");else $("teamPanel").classList.add("hidden")};loadCrmNotifications();if(notificationRefreshTimer)clearInterval(notificationRefreshTimer);notificationRefreshTimer=setInterval(loadCrmNotifications,15000)
 async function refresh(){const me=await api("/api/auth/me");showDash(me);try{const d=await api("/api/overview");$("contacts").textContent=d.contacts;$("open").textContent=d.openConversations;$("messages").textContent=d.messagesToday;$("team").textContent=d.teamMembers}catch(e){}if(me.role==="owner")await loadAdmins();await loadAiAgent()}
+
+let notificationRefreshTimer=null;
+function urlB64ToBytes(base64){const padding="=".repeat((4-base64.length%4)%4);const raw=atob((base64+padding).replace(/-/g,"+").replace(/_/g,"/"));return Uint8Array.from(raw,c=>c.charCodeAt(0))}
+async function loadCrmNotifications(){
+ try{
+  const d=await api("/api/notifications");const count=$("notificationCount");count.textContent=d.unread>99?"99+":String(d.unread);count.classList.toggle("hidden",!d.unread);
+  const host=$("notificationList");if(!host)return;host.replaceChildren();
+  if(!(d.notifications||[]).length){host.append(el("p","muted","No notifications yet."));return}
+  (d.notifications||[]).forEach(n=>{const b=el("button","notification-item"+(!n.read_at?" unread-item":""));b.type="button";const title=el("strong","",n.sender_name||"WhatsApp customer");const msg=el("span","",n.body||"New message");const meta=el("small","",(n.business||"WhatsApp")+" · "+(n.sender_phone||"")+" · "+shortTime(n.created_at));b.append(title,msg,meta);b.onclick=async()=>{if(n.conversation_id){await api("/api/notifications/read",{});$("notificationPanel").classList.add("hidden");$("showInbox").click();await loadInbox(false);const target=inboxData.find(c=>c.id===n.conversation_id);if(target)await loadThread(target.id,target.name||target.phone||"Contact",true)}};host.append(b)});
+ }catch(e){console.warn("Notification refresh failed",e)}
+}
+async function enableCrmPush(){
+ const hint=$("notificationHint");
+ try{
+  if(!("serviceWorker" in navigator)||!("PushManager" in window)||!("Notification" in window))throw new Error("This browser does not support web push notifications.");
+  if(!window.matchMedia("(display-mode: standalone)").matches&&!navigator.standalone){hint.textContent="On iPhone, first open Safari → Share → Add to Home Screen, then open Yaseeni CRM from its Home Screen icon.";return}
+  const permission=await Notification.requestPermission();if(permission!=="granted")throw new Error("Notification permission was not granted. Enable it in iPhone Settings.");
+  const keyData=await api("/api/push/public-key");if(!keyData.publicKey)throw new Error("Push service is not configured yet. Add VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY in Cloudflare Worker secrets.");
+  const registration=await navigator.serviceWorker.ready;
+  let subscription=await registration.pushManager.getSubscription();
+  if(!subscription)subscription=await registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:urlB64ToBytes(keyData.publicKey)});
+  await api("/api/push/subscribe",{subscription:subscription.toJSON()});
+  hint.textContent="iPhone push notifications enabled on this device.";
+ }catch(e){hint.textContent=e.message;console.warn("Push setup failed",e)}
+}
+$("notificationBell").onclick=()=>{$("notificationPanel").classList.toggle("hidden");loadCrmNotifications()};
+$("markNotificationsRead").onclick=async()=>{await api("/api/notifications/read",{});await loadCrmNotifications()};
+$("enablePush").onclick=enableCrmPush;
+
 let inboxData=[],activeConversation=null,inboxFilter="all",inboxSearch="";
 function shortTime(v){if(!v)return "";const d=new Date(v.includes("T")?v:v.replace(" ","T")+"Z");return isNaN(d)?v:d.toLocaleString([], {hour:"2-digit",minute:"2-digit",month:"short",day:"numeric"})}
 function el(tag,cls,text){const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n}
