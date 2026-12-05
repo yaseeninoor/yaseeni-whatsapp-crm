@@ -1,0 +1,15 @@
+{
+  "id": "/",
+  "name": "Yaseeni CRM",
+  "short_name": "Yaseeni CRM",
+  "description": "Manage Yaseeni and Awniyya WhatsApp customer conversations and bookings.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#0b141a",
+  "theme_color": "#101b20",
+  "orientation": "any",
+  "icons": [
+    { "src": "/app-icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}
