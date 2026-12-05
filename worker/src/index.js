@@ -91,6 +91,70 @@ async function sendWhatsAppText(env, to, body, conversationId, sender="AIR") {
   }
   return result;
 }
+async function handleAwniyyaBooking(env, value, conversationId, body) {
+  await ensureAiTables(env);
+  const lower=body.toLowerCase();
+  const bookingIntent=/(book|booking|reserve|reservation|cab|taxi|drop.?taxi|airport pickup|airport drop|tour package|trip package|வண்டி|கார்|டாக்சி|கேப்|புக்கிங்|பயணம்|சுற்றுலா)/i.test(lower);
+  let row=await env.DB.prepare("SELECT state_json FROM awniyya_booking_sessions WHERE conversation_id=?").bind(conversationId).first();
+  let state=null;
+  try{state=row?.state_json?JSON.parse(row.state_json):null}catch{}
+  if(!state&&!bookingIntent)return {handled:false};
+  if(!state){
+    state={step:"trip_type",data:{}};
+    await env.DB.prepare("INSERT OR REPLACE INTO awniyya_booking_sessions(conversation_id,state_json,updated_at) VALUES(?,?,datetime('now'))").bind(conversationId,JSON.stringify(state)).run();
+    await sendWhatsAppText(env,value.from,"நிச்சயமாக! Awniyya Travels-ல் Booking Enquiry பதிவு செய்ய உதவுகிறேன். இது One Way அல்லது Round Trip-ஆ?",conversationId,"AIR");
+    return {handled:true};
+  }
+  const data=state.data||{};
+  const answer=body.trim();
+  const ask={
+    trip_type:"இது One Way அல்லது Round Trip-ஆ?",
+    pickup:"Pickup எங்கு வேண்டும்? நகரம் / முழு இடத்தைக் கூறுங்கள்.",
+    destination:"எங்கு செல்ல வேண்டும்? Destination இடத்தைக் கூறுங்கள்.",
+    travel_date:"பயணத் தேதி என்ன? (உதா: 15-12-2026)",
+    vehicle_type:"எந்த வாகனம் வேண்டும்? Sedan, Ertiga, Innova Crysta, Tempo Traveller அல்லது Urbania?",
+    passengers:"எத்தனை பயணிகள்?",
+    days:"எத்தனை நாட்கள் வாகனம் தேவை?",
+    customer_name:"Booking யாருடைய பெயரில் பதிவு செய்ய வேண்டும்?"
+  };
+  if(state.step==="trip_type"){
+    if(/one\s?way|single|drop|ஒரு வழி/i.test(answer))data.trip_type="One Way";
+    else if(/round|return|இருவழி|திரும்ப/i.test(answer))data.trip_type="Round Trip";
+    else {await sendWhatsAppText(env,value.from,"தயவுசெய்து One Way அல்லது Round Trip என்று தெரிவியுங்கள்.",conversationId,"AIR");return {handled:true};}
+    state.step="pickup";
+  }else if(state.step==="pickup"){data.pickup=answer;state.step="destination";}
+  else if(state.step==="destination"){data.destination=answer;state.step="travel_date";}
+  else if(state.step==="travel_date"){data.travel_date=answer;state.step="vehicle_type";}
+  else if(state.step==="vehicle_type"){
+    if(!/(sedan|swift|dzire|ertiga|innova|crysta|tempo|traveller|urbania)/i.test(answer)){
+      await sendWhatsAppText(env,value.from,"வாகனத்தைத் தேர்வு செய்யுங்கள்: Sedan / Ertiga / Innova Crysta / Tempo Traveller / Urbania.",conversationId,"AIR");return {handled:true};
+    }
+    data.vehicle_type=answer;state.step="passengers";
+  }else if(state.step==="passengers"){
+    const n=Number((answer.match(/\d{1,2}/)||[])[0]);
+    if(!Number.isInteger(n)||n<1||n>60){await sendWhatsAppText(env,value.from,"எத்தனை பயணிகள் என்று எண்ணிக்கையாக மட்டும் தெரிவியுங்கள்.",conversationId,"AIR");return {handled:true};}
+    data.passengers=n;state.step="days";
+  }else if(state.step==="days"){
+    const n=Number((answer.match(/\d{1,2}/)||[])[0]);
+    if(!Number.isInteger(n)||n<1||n>30){await sendWhatsAppText(env,value.from,"எத்தனை நாட்கள் என்று எண்ணிக்கையாகத் தெரிவியுங்கள். ஒருநாள் என்றால் 1 என்று அனுப்புங்கள்.",conversationId,"AIR");return {handled:true};}
+    data.days=n;state.step="customer_name";
+  }else if(state.step==="customer_name"){
+    data.customer_name=answer;
+    const customerPhone=String(value.from||"");
+    const enquiryId=id("awn");
+    await env.DB.prepare("INSERT INTO awniyya_travel_enquiries(id,conversation_id,customer_phone,customer_name,pickup,destination,travel_date,trip_type,vehicle_type,passengers,days,status,source) VALUES(?,?,?,?,?,?,?,?,?,?,?,'new','whatsapp')")
+      .bind(enquiryId,conversationId,customerPhone,data.customer_name,data.pickup,data.destination,data.travel_date,data.trip_type,data.vehicle_type,data.passengers,data.days).run();
+    await env.DB.prepare("DELETE FROM awniyya_booking_sessions WHERE conversation_id=?").bind(conversationId).run();
+    const summary="உங்கள் Awniyya Travels Booking Enquiry பதிவு செய்யப்பட்டது.\\n\\nTrip: "+data.trip_type+"\\nPickup: "+data.pickup+"\\nDestination: "+data.destination+"\\nDate: "+data.travel_date+"\\nVehicle: "+data.vehicle_type+"\\nPassengers: "+data.passengers+"\\nDays: "+data.days+"\\nName: "+data.customer_name+"\\nContact: +"+customerPhone+"\\n\\nஇது booking confirmation அல்ல. வாகன availability மற்றும் இறுதி கட்டணத்தை Awniyya Travels குழு உறுதிப்படுத்தும். உதவி: +91 93614 72342";
+    await sendWhatsAppText(env,value.from,summary,conversationId,"AIR");
+    console.log("Awniyya booking enquiry saved",JSON.stringify({enquiryId,conversationId}));
+    return {handled:true};
+  }
+  state.data=data;
+  await env.DB.prepare("INSERT OR REPLACE INTO awniyya_booking_sessions(conversation_id,state_json,updated_at) VALUES(?,?,datetime('now'))").bind(conversationId,JSON.stringify(state)).run();
+  await sendWhatsAppText(env,value.from,ask[state.step],conversationId,"AIR");
+  return {handled:true};
+}
 async function runAutoReply(env, value, conversationId) {
   const body=String(value.text?.body||"").trim();
   if(!body){console.log("AIR skipped: empty or non-text message.");return;}
@@ -98,6 +162,8 @@ async function runAutoReply(env, value, conversationId) {
   await ensureAiTables(env);
   const settings=await env.DB.prepare("SELECT enabled,system_prompt FROM ai_agent_settings WHERE id=1").first();
   if(!settings?.enabled){console.log("AIR skipped: auto-reply is disabled in CRM settings.");return;}
+  const booking=await handleAwniyyaBooking(env,value,conversationId,body);
+  if(booking.handled)return;
   const {results:knowledge}=await env.DB.prepare("SELECT title,content FROM ai_knowledge ORDER BY created_at DESC LIMIT 100").all();
   const validKnowledge=(knowledge||[]).filter(x=>String(x.content||"").trim());
   const notes=validKnowledge.map((x,i)=>"KNOWLEDGE "+(i+1)+": "+String(x.title||"").slice(0,160)+"\n"+String(x.content||"").slice(0,5000)).join("\n\n").slice(0,18000);
