@@ -455,11 +455,6 @@ function startInboxAutoRefresh(){
   try{
    const snapshot=await api("/api/conversations");
    const next=snapshot.conversations||[];
-   const unread=next.reduce((n,c)=>n+Number(c.unread_count||0),0);
-   if(unread>previousUnreadTotal&&previousUnreadTotal>0){
-    try{if("Notification" in window&&Notification.permission==="granted")new Notification("New WhatsApp message",{body:"A customer message is waiting."})}catch{}
-   }
-   previousUnreadTotal=unread;
    inboxData=next;
    if(typeof window.__renderConversationList==="function")window.__renderConversationList();
    if(activeConversation)await refreshActiveMessages();
