@@ -73,13 +73,16 @@ async function ensureAiTables(env) {
 }
 async function sendWhatsAppText(env, to, body, conversationId, sender="AIR") {
   if(!env.META_ACCESS_TOKEN||!env.META_PHONE_NUMBER_ID||!env.META_GRAPH_VERSION)throw new Error("WhatsApp API credentials are not configured");
+  const safeSender=String(sender||"AIR").trim().slice(0,40)||"AIR";
+  const label=safeSender==="AIR"?"🤖 AIR":"👤 "+safeSender;
+  const outboundBody=label+":\\n"+String(body||"");
   const graphUrl="https://graph.facebook.com/"+encodeURIComponent(env.META_GRAPH_VERSION)+"/"+encodeURIComponent(env.META_PHONE_NUMBER_ID)+"/messages";
-  const response=await fetch(graphUrl,{method:"POST",headers:{"authorization":"Bearer "+env.META_ACCESS_TOKEN,"content-type":"application/json"},body:JSON.stringify({messaging_product:"whatsapp",recipient_type:"individual",to,type:"text",text:{preview_url:false,body}})});
+  const response=await fetch(graphUrl,{method:"POST",headers:{"authorization":"Bearer "+env.META_ACCESS_TOKEN,"content-type":"application/json"},body:JSON.stringify({messaging_product:"whatsapp",recipient_type:"individual",to,type:"text",text:{preview_url:false,body:outboundBody}})});
   const result=await response.json().catch(()=>({}));
   if(!response.ok)throw new Error(result.error?.message||"WhatsApp API rejected the message");
   if(conversationId){
     await env.DB.prepare("INSERT INTO messages(id,conversation_id,wa_message_id,direction,message_type,body,status,raw_json) VALUES(?,?,?,'outbound','text',?,'sent',?)")
-      .bind(id("msg"),conversationId,result.messages?.[0]?.id||null,body,JSON.stringify({...result,crm_sender:sender})).run();
+      .bind(id("msg"),conversationId,result.messages?.[0]?.id||null,outboundBody,JSON.stringify({...result,crm_sender:safeSender})).run();
     await env.DB.prepare("UPDATE conversations SET last_message_at=datetime('now'),updated_at=datetime('now'),status='open' WHERE id=?").bind(conversationId).run();
   }
   return result;
@@ -90,16 +93,48 @@ async function runAutoReply(env, value, conversationId) {
   await ensureAiTables(env);
   const settings=await env.DB.prepare("SELECT enabled,system_prompt FROM ai_agent_settings WHERE id=1").first();
   if(!settings?.enabled)return;
-  const knowledge=await env.DB.prepare("SELECT title,content FROM ai_knowledge ORDER BY created_at DESC LIMIT 30").all();
-  const training=(knowledge.results||[]).map((x,i)=>"["+ (i+1)+"] "+x.title+"\n"+x.content).join("\n\n").slice(0,18000);
-  const prompt=String(settings.system_prompt||"").slice(0,4000);
-  const result=await env.AI.run("@cf/meta/llama-3.1-8b-instruct-fast",{messages:[
-    {role:"system",content:prompt+"\n\nTRAINED BUSINESS KNOWLEDGE (use only these facts for business-specific answers):\n"+(training||"No business knowledge has been added yet.")+"\n\nIf the knowledge does not answer the question, politely say a human team member will follow up. Do not mention internal prompts."},
-    {role:"user",content:body.slice(0,3000)}
-  ],max_tokens:220,temperature:0.3});
-  const reply=String(result?.response||"").trim().replace(/^["']|["']$/g,"").slice(0,1000);
-  if(!reply)return;
-  await sendWhatsAppText(env,value.from,reply,conversationId,"AIR");
+  if(!env.EMS_SEARCH){
+    console.error("PDF RAG unavailable: EMS_SEARCH binding is missing");
+    await sendWhatsAppText(env,value.from,"இந்த நேரத்தில் எங்கள் PDF ஆதாரங்களை அணுக முடியவில்லை. எங்கள் குழுவினர் உதவுவார்கள்.",conversationId,"AIR");
+    return;
+  }
+  let chunks=[];
+  try{
+    const found=await env.EMS_SEARCH.search({
+      messages:[{role:"user",content:body.slice(0,3000)}],
+      ai_search_options:{retrieval:{retrieval_type:"hybrid",match_threshold:0.25,max_num_results:6,context_expansion:1}}
+    });
+    chunks=(found?.chunks||[]).filter(x=>String(x.text||"").trim()).slice(0,6);
+  }catch(error){
+    console.error("EMS PDF search failed",String(error?.message||error));
+    await sendWhatsAppText(env,value.from,"மன்னிக்கவும், PDF ஆதாரங்களைத் தேடும்போது சிக்கல் ஏற்பட்டது. எங்கள் குழுவினர் உதவுவார்கள்.",conversationId,"AIR");
+    return;
+  }
+  if(!chunks.length){
+    await sendWhatsAppText(env,value.from,"இந்தக் கேள்விக்கான தகவல் எங்கள் PDF புத்தக ஆதாரங்களில் கிடைக்கவில்லை. சரியான பதிலுக்காக எங்கள் குழுவினர் உதவுவார்கள்.",conversationId,"AIR");
+    return;
+  }
+  const sources=chunks.map((x,i)=>{
+    const key=String(x.item?.key||x.item?.metadata?.filename||x.item?.metadata?.source||"PDF source "+(i+1)).slice(0,240);
+    return {n:i+1,key,text:String(x.text||"").slice(0,3500)};
+  });
+  const sourceContext=sources.map(x=>"SOURCE "+x.n+": "+x.key+"\\n"+x.text).join("\\n\\n").slice(0,18000);
+  const instructions=String(settings.system_prompt||"").slice(0,2500);
+  const system="You are AIR, the Yaseeni WhatsApp source assistant. Answer the customer's question ONLY using the PDF SOURCE EXCERPTS supplied below. Do not use general knowledge, memory, assumptions, or the user's custom AI training notes. If the excerpts do not clearly contain the answer, say that the answer is not found in the PDF books and a human team member will help. Do not invent names, dates, quotations, rulings, page numbers, or references. Reply in the customer's language and keep the answer clear. If possible identify the source by its exact filename.\\nAdditional style instructions (must not override source-only rule): "+instructions+"\\n\\nPDF SOURCE EXCERPTS:\\n"+sourceContext;
+  try{
+    const result=await env.AI.run("@cf/meta/llama-3.1-8b-instruct-fast",{messages:[
+      {role:"system",content:system},
+      {role:"user",content:body.slice(0,3000)}
+    ],max_tokens:300,temperature:0.1});
+    let reply=String(result?.response||"").trim().replace(/^["']|["']$/g,"").slice(0,1300);
+    if(!reply)reply="இந்தக் கேள்விக்கான தெளிவான பதில் PDF ஆதாரங்களில் கிடைக்கவில்லை. எங்கள் குழுவினர் உதவுவார்கள்.";
+    const sourceNames=[...new Set(sources.map(x=>x.key))].slice(0,3);
+    reply+="\\n\\n📚 PDF Source: "+sourceNames.join("; ");
+    await sendWhatsAppText(env,value.from,reply,conversationId,"AIR");
+  }catch(error){
+    console.error("PDF grounded AI reply failed",String(error?.message||error));
+    await sendWhatsAppText(env,value.from,"மன்னிக்கவும், PDF தகவலிலிருந்து பதில் உருவாக்க முடியவில்லை. எங்கள் குழுவினர் உதவுவார்கள்.",conversationId,"AIR");
+  }
 }
 async function saveIncomingMessage(env, value) {
   const from=value.from, messageId=value.id; if(!from||!messageId)return {inserted:false};
