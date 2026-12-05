@@ -268,6 +268,17 @@ button{min-height:42px;touch-action:manipulation}
  #workspaceCard>h2{margin:0 0 10px}
  #workspaceCard>.field{margin:0 0 8px}
 }
+
+/* CRM media sharing and follow-up reminders */
+.media-attach{width:44px;min-width:44px;padding:0;border-radius:50%;background:#2a3942;color:#dce5e8;font-size:21px}
+.media-file-label{display:block;color:#00c99a;font-size:11px;margin-top:5px;overflow-wrap:anywhere}
+.reminder-card{padding:10px 12px;border:1px solid #34474f;border-radius:12px;background:#17252b;display:grid;gap:7px}
+.reminder-card.done{opacity:.58}
+.reminder-card small{color:var(--muted)}
+.reminder-card button{justify-self:start}
+.reminder-form{display:grid;gap:8px}
+.reminder-form input{min-height:40px;padding:8px 10px;border-radius:9px;background:#202c33;color:var(--white);border:1px solid #34474f}
+@media(max-width:700px){.composer{gap:6px;padding:8px}.media-attach{height:44px}.composer textarea{font-size:16px}.reminder-form{grid-template-columns:1fr}.crm-panel{max-height:30%}}
 </style></head><body>
 <section class="card auth" id="auth">
 <div class="login-brand"><div class="logo">Y</div><div><span class="login-kicker">PRIVATE TEAM WORKSPACE</span><h1>Yaseeni CRM</h1></div></div><p class="muted login-intro">Your conversations, contacts and bookings — all in one secure place.</p>
@@ -334,10 +345,13 @@ async function loadThread(id,name,insideRefresh=false){
  let d;try{d=await api("/api/conversations/"+encodeURIComponent(id)+"/messages")}catch(e){messages.replaceChildren(el("p","error",e.message));return}
  messages.replaceChildren();
  if(!d.messages.length)messages.append(el("p","muted","No messages in this conversation yet."));
- (d.messages||[]).forEach(m=>{const bubble=el("div","bubble "+(m.direction==="outbound"?"out":"in")),body=el("div","bubble-body",m.body||("["+m.message_type+"]"));if(m.direction==="outbound"){let sender="Team";try{sender=JSON.parse(m.raw_json||"{}").crm_sender||"Team"}catch{}bubble.append(el("div","bubble-foot","Replying as: "+sender))}bubble.append(body);bubble.append(el("div","bubble-foot",shortTime(m.created_at)+(m.direction==="outbound"&&m.status?" · "+m.status:"")));messages.append(bubble)});
+ (d.messages||[]).forEach(m=>{const bubble=el("div","bubble "+(m.direction==="outbound"?"out":"in")),body=el("div","bubble-body",m.body||("["+m.message_type+"]"));if(m.direction==="outbound"){let sender="Team";try{sender=JSON.parse(m.raw_json||"{}").crm_sender||"Team"}catch{}bubble.append(el("div","bubble-foot","Replying as: "+sender))}bubble.append(body);if(["image","document","audio","voice"].includes(m.message_type)){let label="";try{const raw=JSON.parse(m.raw_json||"{}");label=raw.crm_filename||raw.filename||raw.media_id||""}catch{}bubble.append(el("span","media-file-label",(m.message_type==="audio"||m.message_type==="voice"?"🎤 Audio":"📎 "+m.message_type.toUpperCase())+(label?" · "+label:"")))}bubble.append(el("div","bubble-foot",shortTime(m.created_at)+(m.direction==="outbound"&&m.status?" · "+m.status:"")));messages.append(bubble)});
  requestAnimationFrame(()=>{messages.scrollTop=messages.scrollHeight});
  const composer=el("form","composer"),input=el("textarea","");input.rows=1;input.maxLength=4096;input.placeholder="Type a message…";input.setAttribute("aria-label","Message");
- const send=el("button","","Send");send.type="submit";composer.append(input,send);
+ const fileInput=el("input","");fileInput.type="file";fileInput.accept="image/*,application/pdf,audio/*";fileInput.hidden=true;
+ const attach=el("button","media-attach","＋");attach.type="button";attach.title="Attach image, PDF or audio";attach.setAttribute("aria-label","Attach image, PDF or audio");attach.onclick=()=>fileInput.click();
+ const send=el("button","","Send");send.type="submit";composer.append(attach,input,send);pane.append(fileInput);
+ fileInput.onchange=async()=>{const file=fileInput.files?.[0];if(!file)return;if(file.size>16*1024*1024){alert("Choose a file smaller than 16 MB.");fileInput.value="";return}if(!/^(image\\/(jpeg|png)|application\\/pdf|audio\\/(mpeg|ogg|mp4|aac|amr|wav|3gpp))$/.test(file.type)){alert("Supported: JPG, PNG, PDF and common audio files.");fileInput.value="";return}attach.disabled=true;attach.textContent="…";try{const fd=new FormData();fd.append("file",file);const response=await fetch("/api/conversations/"+encodeURIComponent(id)+"/media",{method:"POST",credentials:"same-origin",body:fd});const result=await response.json().catch(()=>({error:"Unexpected server response"}));if(!response.ok)throw new Error(result.error||"Upload failed");await loadThread(id,name,true)}catch(e){alert(e.message)}finally{attach.disabled=false;attach.textContent="＋";fileInput.value=""}};
  composer.addEventListener("submit",async ev=>{ev.preventDefault();const text=input.value.trim();if(!text)return;send.disabled=true;send.textContent="Sending…";try{await api("/api/conversations/"+encodeURIComponent(id)+"/send",{text});input.value="";await loadThread(id,name,true)}catch(e){alert(e.message)}finally{send.disabled=false;send.textContent="Send"}});
  pane.append(composer);
  const toolsBar=el("div","crm-tools");
@@ -364,7 +378,7 @@ async function loadThread(id,name,insideRefresh=false){
   const saveNote=el("button","secondary small","Save note");saveNote.type="button";saveNote.onclick=async()=>{if(!noteInput.value.trim())return;try{await api("/api/conversations/"+encodeURIComponent(id)+"/notes",{note:noteInput.value});noteInput.value="";alert("Internal note saved")}catch(e){alert(e.message)}};
   noteWrap.append(noteLabel,noteInput,saveNote);
   const notes=el("div","crm-notes");(md.notes||[]).forEach(n=>{const item=el("div","crm-note");item.append(el("strong","",n.admin_username),el("small",""," · "+shortTime(n.created_at)),el("p","",n.note));notes.append(item)});
-  crmPanel.append(assignment,tagWrap,noteWrap,notes);
+  const reminderWrap=el("div","crm-field"),reminderTitle=el("label","","Follow-up reminders");const reminderForm=el("div","reminder-form"),reminderText=el("input","");reminderText.placeholder="Reminder note";const reminderAt=el("input","");reminderAt.type="datetime-local";const addReminder=el("button","secondary small","＋ Add reminder");addReminder.type="button";const reminderList=el("div","crm-notes");async function loadReminders(){reminderList.replaceChildren();const rd=await api("/api/conversations/"+encodeURIComponent(id)+"/reminders");(rd.reminders||[]).forEach(r=>{const card=el("div","reminder-card"+(r.status==="done"?" done":""));card.append(el("strong","",r.note),el("small","",new Date(r.due_at).toLocaleString()+" · "+r.status));if(r.status!=="done"){const done=el("button","secondary small","Mark done");done.type="button";done.onclick=async()=>{await api("/api/reminders/"+encodeURIComponent(r.id),{status:"done"},"PATCH");await loadReminders()};card.append(done)}reminderList.append(card)})}addReminder.onclick=async()=>{if(!reminderText.value.trim()||!reminderAt.value){alert("Enter a reminder note and date/time.");return}try{await api("/api/conversations/"+encodeURIComponent(id)+"/reminders",{note:reminderText.value.trim(),dueAt:new Date(reminderAt.value).toISOString()});reminderText.value="";reminderAt.value="";await loadReminders()}catch(e){alert(e.message)}};reminderForm.append(reminderText,reminderAt,addReminder);reminderWrap.append(reminderTitle,reminderForm,reminderList);loadReminders().catch(e=>reminderList.append(el("p","error",e.message)));crmPanel.append(assignment,tagWrap,noteWrap,notes,reminderWrap);
  }catch(e){crmPanel.append(el("p","error","CRM tools: "+e.message))}
  pane.append(crmPanel);
  pane.append(el("div","inbox-status","Replies outside WhatsApp's 24-hour customer service window require an approved template."));
@@ -386,7 +400,7 @@ async function refreshActiveMessages(){
   const nearBottom=messages.scrollHeight-messages.scrollTop-messages.clientHeight<100;
   const fragment=document.createDocumentFragment();
   if(!d.messages?.length)fragment.append(el("p","muted","No messages in this conversation yet."));
-  (d.messages||[]).forEach(m=>{const bubble=el("div","bubble "+(m.direction==="outbound"?"out":"in")),body=el("div","bubble-body",m.body||("["+m.message_type+"]"));if(m.direction==="outbound"){let sender="Team";try{sender=JSON.parse(m.raw_json||"{}").crm_sender||"Team"}catch{}bubble.append(el("div","bubble-foot","Replying as: "+sender))}bubble.append(body,el("div","bubble-foot",shortTime(m.created_at)+(m.direction==="outbound"&&m.status?" · "+m.status:"")));fragment.append(bubble)});
+  (d.messages||[]).forEach(m=>{const bubble=el("div","bubble "+(m.direction==="outbound"?"out":"in")),body=el("div","bubble-body",m.body||("["+m.message_type+"]"));if(m.direction==="outbound"){let sender="Team";try{sender=JSON.parse(m.raw_json||"{}").crm_sender||"Team"}catch{}bubble.append(el("div","bubble-foot","Replying as: "+sender))}bubble.append(body);if(["image","document","audio","voice"].includes(m.message_type)){let label="";try{const raw=JSON.parse(m.raw_json||"{}");label=raw.crm_filename||raw.filename||raw.media_id||""}catch{}bubble.append(el("span","media-file-label",(m.message_type==="audio"||m.message_type==="voice"?"🎤 Audio":"📎 "+m.message_type.toUpperCase())+(label?" · "+label:"")))}bubble.append(el("div","bubble-foot",shortTime(m.created_at)+(m.direction==="outbound"&&m.status?" · "+m.status:"")));fragment.append(bubble)});
   messages.replaceChildren(fragment);
   activeMessagesSignature=signature;
   if(nearBottom)messages.scrollTop=messages.scrollHeight;
