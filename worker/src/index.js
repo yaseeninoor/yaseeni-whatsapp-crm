@@ -89,30 +89,35 @@ async function sendWhatsAppText(env, to, body, conversationId, sender="AIR") {
 }
 async function runAutoReply(env, value, conversationId) {
   const body=String(value.text?.body||"").trim();
-  if(!body||!env.AI)return;
+  if(!body){console.log("AIR skipped: empty or non-text message.");return;}
+  if(!env.AI){console.error("AIR unavailable: Workers AI binding AI is missing.");return;}
   await ensureAiTables(env);
   const settings=await env.DB.prepare("SELECT enabled,system_prompt FROM ai_agent_settings WHERE id=1").first();
-  if(!settings?.enabled)return;
+  if(!settings?.enabled){console.log("AIR skipped: auto-reply is disabled in CRM settings.");return;}
   const {results:knowledge}=await env.DB.prepare("SELECT title,content FROM ai_knowledge ORDER BY created_at DESC LIMIT 100").all();
   const validKnowledge=(knowledge||[]).filter(x=>String(x.content||"").trim());
-  if(!validKnowledge.length){
-    console.log("AIR reply skipped: shared CRM training knowledge is empty.");
-    return;
-  }
-  const notes=validKnowledge.map((x,i)=>"KNOWLEDGE "+(i+1)+": "+String(x.title||"").slice(0,160)+"\\n"+String(x.content||"").slice(0,5000)).join("\\n\\n").slice(0,18000);
+  const notes=validKnowledge.map((x,i)=>"KNOWLEDGE "+(i+1)+": "+String(x.title||"").slice(0,160)+"\n"+String(x.content||"").slice(0,5000)).join("\n\n").slice(0,18000);
   const instructions=String(settings.system_prompt||"").slice(0,2500);
-  const system="You are AIR, the WhatsApp customer support assistant. Answer business-specific questions ONLY using the TRAINED CRM KNOWLEDGE below. Do not use PDF search, external documents, general knowledge, memory, or assumptions for business-specific facts. If the knowledge does not clearly contain the answer, say that you do not have that information and a human team member will follow up. Never invent prices, availability, policies, routes, or promises. Reply in the customer's language and keep the answer clear.\\nAdditional style instructions (must not override the knowledge-only rule): "+instructions+"\\n\\nTRAINED CRM KNOWLEDGE:\\n"+(notes||"No training knowledge has been added yet.");
+  const system="You are AIR, a friendly WhatsApp customer support assistant. Reply naturally to greetings and simple conversational messages even when no training entries exist. For business-specific questions, use ONLY the TRAINED CRM KNOWLEDGE below. Never use PDF search, external documents, memory, or assumptions. If the knowledge does not clearly contain the requested business information, politely say that a team member will follow up and ask only for the necessary details. Never invent prices, availability, policies, routes, or promises. Reply in the customer's language and keep the answer concise.\nAdditional style instructions (must not override these rules): "+instructions+"\n\nTRAINED CRM KNOWLEDGE:\n"+(notes||"No business training information has been added yet. You may handle greetings, but must not invent business facts.");
   try{
+    console.log("AIR generation started",JSON.stringify({conversationId,trainingItems:validKnowledge.length,bodyLength:body.length}));
     const result=await env.AI.run("@cf/meta/llama-3.1-8b-instruct-fast",{messages:[
       {role:"system",content:system},
       {role:"user",content:body.slice(0,3000)}
-    ],max_tokens:300,temperature:0.1});
+    ],max_tokens:300,temperature:0.2});
     let reply=String(result?.response||"").trim().replace(/^["']|["']$/g,"").slice(0,1300);
-    if(!reply)reply="இந்தக் கேள்விக்கான தகவல் தற்போது பயிற்சி அறிவில் இல்லை. எங்கள் குழுவினர் உதவுவார்கள்.";
+    if(!reply)reply=validKnowledge.length
+      ?"மன்னிக்கவும், இப்போது பதில் உருவாக்க முடியவில்லை. எங்கள் குழுவினர் விரைவில் உதவுவார்கள்."
+      :"வணக்கம்! 😊 எப்படி உதவலாம்?";
     await sendWhatsAppText(env,value.from,reply,conversationId,"AIR");
+    console.log("AIR reply sent",JSON.stringify({conversationId,trainingItems:validKnowledge.length}));
   }catch(error){
-    console.error("Knowledge-grounded AI reply failed",String(error?.message||error));
-    await sendWhatsAppText(env,value.from,"மன்னிக்கவும், தற்போது பதில் உருவாக்க முடியவில்லை. எங்கள் குழுவினர் உதவுவார்கள்.",conversationId,"AIR");
+    console.error("Knowledge-grounded AI reply failed",JSON.stringify({conversationId,error:String(error?.message||error)}));
+    try{
+      await sendWhatsAppText(env,value.from,"மன்னிக்கவும், தற்போது தானியங்கி பதில் சேவை செயல்படவில்லை. எங்கள் குழுவினர் உதவுவார்கள்.",conversationId,"AIR");
+    }catch(sendError){
+      console.error("AIR fallback WhatsApp send failed",JSON.stringify({conversationId,error:String(sendError?.message||sendError)}));
+    }
   }
 }
 async function saveIncomingMessage(env, value) {
