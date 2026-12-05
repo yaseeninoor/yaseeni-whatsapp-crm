@@ -167,9 +167,14 @@ async function handle(request,env) {
       for(const message of value.messages||[]){
         const saved=await saveIncomingMessage(env,{...message,contacts:value.contacts});
         received++;
+        console.log("CRM inbound message",JSON.stringify({messageId:message.id||null,type:message.type||null,hasFrom:Boolean(message.from),inserted:saved.inserted,conversationId:saved.conversationId||null}));
         if(saved.inserted&&message.type==="text"){
           try{await runAutoReply(env,{...message,contacts:value.contacts},saved.conversationId)}
           catch(error){console.error("AI auto-reply failed",JSON.stringify({messageId:message.id,error:String(error?.message||error)}))}
+        }else if(!saved.inserted){
+          console.log("AIR skipped: duplicate or unpersisted inbound message.",JSON.stringify({messageId:message.id||null}));
+        }else{
+          console.log("AIR skipped: supported auto-reply currently handles text messages only.",JSON.stringify({messageId:message.id||null,type:message.type||null}));
         }
       }
       for(const status of value.statuses||[]){
