@@ -1,5 +1,6 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#101b20"><title>Yaseeni WhatsApp CRM</title>
+<html lang="en"><head>
+<link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/app-icon.svg" type="image/svg+xml"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="Yaseeni CRM"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#101b20"><title>Yaseeni WhatsApp CRM</title>
 <style>
 :root{color-scheme:dark;--bg:#0b141a;--panel:#111f27;--line:#263b45;--muted:#91a4ad;--green:#20c879;--white:#eaf2f4;--red:#ff8f8f}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--white);font:15px system-ui,-apple-system,Segoe UI,sans-serif;min-height:100vh;padding:22px}
@@ -332,4 +333,5 @@ $("showAnalytics").onclick=async()=>{const host=$("workspace");host.replaceChild
 $("workspaceMenu").onchange=()=>{const v=$("workspaceMenu").value;if(v==="inbox")$("showInbox").click();else if(v==="contacts")$("showContacts").click();else if(v==="analytics")$("showAnalytics").click();else if(v==="awniyya")$("showAwniyya").click();else if(v==="ai"||v==="team"){const el=$(v==="ai"?"aiAgentPanel":"teamPanel");if(el.classList.contains("hidden")){alert("This section is available to the owner account only.");return}el.scrollIntoView({behavior:"smooth",block:"start"})}};
 $("logout").onclick=async()=>{try{await api("/api/auth/logout",{})}finally{$("dashboard").classList.add("hidden");$("auth").classList.remove("hidden");$("password").value=""}};
 refresh().then(()=>startInboxAutoRefresh()).catch(()=>{});
-</script></body></html>
+</script><script>if("serviceWorker" in navigator){window.addEventListener("load",()=>navigator.serviceWorker.register("/sw.js").catch(e=>console.warn("PWA service worker:",e)));}</script>
+</body></html>
