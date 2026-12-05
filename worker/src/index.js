@@ -34,6 +34,10 @@ async function ensureCrmFeatures(env) {
   ]);
 }
 
+async function ensureBusinessRouting(env) {
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS conversation_business_assignments (conversation_id TEXT PRIMARY KEY,business_id TEXT NOT NULL DEFAULT 'yaseeni',assigned_by TEXT,updated_at TEXT NOT NULL DEFAULT (datetime('now')),FOREIGN KEY (business_id) REFERENCES businesses(id))").run();
+  await env.DB.prepare("INSERT OR IGNORE INTO conversation_business_assignments(conversation_id,business_id) SELECT id,'yaseeni' FROM conversations").run();
+}
 async function passwordHash(password, salt) {
   const material = await crypto.subtle.importKey("raw", enc.encode(password), "PBKDF2", false, ["deriveBits"]);
   const bits = await crypto.subtle.deriveBits({ name:"PBKDF2", salt, iterations:100000, hash:"SHA-256" }, material, 256);
@@ -93,49 +97,26 @@ async function runAutoReply(env, value, conversationId) {
   await ensureAiTables(env);
   const settings=await env.DB.prepare("SELECT enabled,system_prompt FROM ai_agent_settings WHERE id=1").first();
   if(!settings?.enabled)return;
-  const pdfSearch=env.EMS_SEARCH||env.AI_SEARCH;
-  if(!pdfSearch){
-    console.error("PDF RAG unavailable: both EMS_SEARCH and AI_SEARCH bindings are missing");
-    await sendWhatsAppText(env,value.from,"இந்த நேரத்தில் எங்கள் PDF ஆதாரங்களை அணுக முடியவில்லை. எங்கள் குழுவினர் உதவுவார்கள்.",conversationId,"AIR");
+  const {results:knowledge}=await env.DB.prepare("SELECT title,content FROM ai_knowledge ORDER BY created_at DESC LIMIT 100").all();
+  const validKnowledge=(knowledge||[]).filter(x=>String(x.content||"").trim());
+  if(!validKnowledge.length){
+    console.log("AIR reply skipped: shared CRM training knowledge is empty.");
     return;
   }
-  let chunks=[];
-  try{
-    const found=await pdfSearch.search({
-      query:body.slice(0,3000),
-      ai_search_options:{retrieval:{retrieval_type:"hybrid",match_threshold:0.1,max_num_results:6,context_expansion:1}}
-    });
-    chunks=(found?.chunks||[]).filter(x=>String(x.text||"").trim()).slice(0,6);
-    if(!chunks.length)console.warn("PDF search returned zero chunks",JSON.stringify({searchQuery:found?.search_query||body.slice(0,120),errors:found?.errors||[]}));
-  }catch(error){
-    console.error("EMS PDF search failed",String(error?.stack||error?.message||error));
-    await sendWhatsAppText(env,value.from,"மன்னிக்கவும், PDF ஆதாரங்களைத் தேடும்போது சிக்கல் ஏற்பட்டது. எங்கள் குழுவினர் உதவுவார்கள்.",conversationId,"AIR");
-    return;
-  }
-  if(!chunks.length){
-    await sendWhatsAppText(env,value.from,"இந்தக் கேள்விக்கான தகவல் எங்கள் PDF புத்தக ஆதாரங்களில் கிடைக்கவில்லை. சரியான பதிலுக்காக எங்கள் குழுவினர் உதவுவார்கள்.",conversationId,"AIR");
-    return;
-  }
-  const sources=chunks.map((x,i)=>{
-    const key=String(x.item?.key||x.item?.metadata?.filename||x.item?.metadata?.source||"PDF source "+(i+1)).slice(0,240);
-    return {n:i+1,key,text:String(x.text||"").slice(0,3500)};
-  });
-  const sourceContext=sources.map(x=>"SOURCE "+x.n+": "+x.key+"\n"+x.text).join("\n\n").slice(0,18000);
+  const notes=validKnowledge.map((x,i)=>"KNOWLEDGE "+(i+1)+": "+String(x.title||"").slice(0,160)+"\\n"+String(x.content||"").slice(0,5000)).join("\\n\\n").slice(0,18000);
   const instructions=String(settings.system_prompt||"").slice(0,2500);
-  const system="You are AIR, the Yaseeni WhatsApp source assistant. Answer the customer's question ONLY using the PDF SOURCE EXCERPTS supplied below. Do not use general knowledge, memory, assumptions, or the user's custom AI training notes. If the excerpts do not clearly contain the answer, say that the answer is not found in the PDF books and a human team member will help. Do not invent names, dates, quotations, rulings, page numbers, or references. Reply in the customer's language and keep the answer clear. If possible identify the source by its exact filename.\nAdditional style instructions (must not override source-only rule): "+instructions+"\n\nPDF SOURCE EXCERPTS:\n"+sourceContext;
+  const system="You are AIR, the WhatsApp customer support assistant. Answer business-specific questions ONLY using the TRAINED CRM KNOWLEDGE below. Do not use PDF search, external documents, general knowledge, memory, or assumptions for business-specific facts. If the knowledge does not clearly contain the answer, say that you do not have that information and a human team member will follow up. Never invent prices, availability, policies, routes, or promises. Reply in the customer's language and keep the answer clear.\\nAdditional style instructions (must not override the knowledge-only rule): "+instructions+"\\n\\nTRAINED CRM KNOWLEDGE:\\n"+(notes||"No training knowledge has been added yet.");
   try{
     const result=await env.AI.run("@cf/meta/llama-3.1-8b-instruct-fast",{messages:[
       {role:"system",content:system},
       {role:"user",content:body.slice(0,3000)}
     ],max_tokens:300,temperature:0.1});
     let reply=String(result?.response||"").trim().replace(/^["']|["']$/g,"").slice(0,1300);
-    if(!reply)reply="இந்தக் கேள்விக்கான தெளிவான பதில் PDF ஆதாரங்களில் கிடைக்கவில்லை. எங்கள் குழுவினர் உதவுவார்கள்.";
-    const sourceNames=[...new Set(sources.map(x=>x.key))].slice(0,3);
-    reply+="\n\n📚 PDF Source: "+sourceNames.join("; ");
+    if(!reply)reply="இந்தக் கேள்விக்கான தகவல் தற்போது பயிற்சி அறிவில் இல்லை. எங்கள் குழுவினர் உதவுவார்கள்.";
     await sendWhatsAppText(env,value.from,reply,conversationId,"AIR");
   }catch(error){
-    console.error("PDF grounded AI reply failed",String(error?.message||error));
-    await sendWhatsAppText(env,value.from,"மன்னிக்கவும், PDF தகவலிலிருந்து பதில் உருவாக்க முடியவில்லை. எங்கள் குழுவினர் உதவுவார்கள்.",conversationId,"AIR");
+    console.error("Knowledge-grounded AI reply failed",String(error?.message||error));
+    await sendWhatsAppText(env,value.from,"மன்னிக்கவும், தற்போது பதில் உருவாக்க முடியவில்லை. எங்கள் குழுவினர் உதவுவார்கள்.",conversationId,"AIR");
   }
 }
 async function saveIncomingMessage(env, value) {
@@ -146,6 +127,8 @@ async function saveIncomingMessage(env, value) {
     .bind(contactId,from,from,value.contacts?.[0]?.profile?.name||null).run();
   await env.DB.prepare(`INSERT INTO conversations (id,contact_id,last_message_at) VALUES (?,?,datetime('now'))
     ON CONFLICT(id) DO UPDATE SET last_message_at=datetime('now'),updated_at=datetime('now'),unread_count=unread_count+1`).bind(conversationId,contactId).run();
+  await ensureBusinessRouting(env);
+  await env.DB.prepare("INSERT OR IGNORE INTO conversation_business_assignments(conversation_id,business_id) VALUES(?,'yaseeni')").bind(conversationId).run();
   const body=value.text?.body||value.button?.text||value.interactive?.button_reply?.title||value.interactive?.list_reply?.title||null;
   const inserted=await env.DB.prepare(`INSERT OR IGNORE INTO messages (id,conversation_id,wa_message_id,direction,message_type,body,raw_json)
     VALUES (?,?,?,'inbound',?,?,?)`).bind(id("msg"),conversationId,messageId,value.type||"unknown",body,JSON.stringify(value)).run();
@@ -238,6 +221,29 @@ async function handle(request,env) {
     const session=await readSession(request,env);
     if(!session)return json({error:"Unauthorized"},401);
     await ensureCrmFeatures(env);
+    if(path==="/api/businesses"&&request.method==="GET"){
+      await ensureBusinessRouting(env);
+      const {results}=await env.DB.prepare("SELECT id,name,slug,phone_number FROM businesses WHERE is_active=1 ORDER BY CASE id WHEN 'yaseeni' THEN 0 ELSE 1 END,name").all();
+      return json({businesses:results});
+    }
+    if(path.startsWith("/api/conversations/")&&path.endsWith("/business")){
+      await ensureBusinessRouting(env);
+      const cid=decodeURIComponent(path.slice("/api/conversations/".length,-"/business".length));
+      if(request.method==="GET"){
+        const assignment=await env.DB.prepare("SELECT a.business_id,b.name FROM conversation_business_assignments a JOIN businesses b ON b.id=a.business_id WHERE a.conversation_id=?").bind(cid).first();
+        return json({assignment:assignment||{business_id:"yaseeni",name:"Yaseeni"}});
+      }
+      if(request.method==="PATCH"){
+        let data;try{data=await request.json()}catch{return json({error:"Invalid JSON"},400)}
+        const businessId=String(data.businessId||"");
+        const business=await env.DB.prepare("SELECT id,name FROM businesses WHERE id=? AND is_active=1").bind(businessId).first();
+        if(!business)return json({error:"Choose a valid active business"},400);
+        const exists=await env.DB.prepare("SELECT id FROM conversations WHERE id=?").bind(cid).first();
+        if(!exists)return json({error:"Conversation not found"},404);
+        await env.DB.prepare("INSERT INTO conversation_business_assignments(conversation_id,business_id,assigned_by,updated_at) VALUES(?,?,?,datetime('now')) ON CONFLICT(conversation_id) DO UPDATE SET business_id=excluded.business_id,assigned_by=excluded.assigned_by,updated_at=datetime('now')").bind(cid,businessId,session.sub).run();
+        return json({ok:true,businessId,businessName:business.name});
+      }
+    }
     if(path==="/api/ai/settings"){
       await ensureAiTables(env);
       if(request.method==="GET"){
@@ -384,9 +390,16 @@ async function handle(request,env) {
       return json({messages:results});
     }
     if(request.method==="GET"&&path==="/api/conversations"){
+      await ensureBusinessRouting(env);
+      const businessId=String(url.searchParams.get("business")||"all");
       const {results}=await env.DB.prepare(`SELECT c.id,c.status,c.unread_count,c.last_message_at,p.name,p.phone,
+        COALESCE(a.business_id,'yaseeni') AS business_id,b.name AS business_name,
         (SELECT body FROM messages m WHERE m.conversation_id=c.id ORDER BY m.created_at DESC LIMIT 1) AS last_message
-        FROM conversations c JOIN contacts p ON p.id=c.contact_id ORDER BY COALESCE(c.last_message_at,c.updated_at) DESC LIMIT 100`).all();
+        FROM conversations c JOIN contacts p ON p.id=c.contact_id
+        LEFT JOIN conversation_business_assignments a ON a.conversation_id=c.id
+        LEFT JOIN businesses b ON b.id=COALESCE(a.business_id,'yaseeni')
+        WHERE (?='all' OR COALESCE(a.business_id,'yaseeni')=?)
+        ORDER BY COALESCE(c.last_message_at,c.updated_at) DESC LIMIT 250`).bind(businessId,businessId).all();
       return json({conversations:results});
     }
     return json({error:"Not found"},404);
