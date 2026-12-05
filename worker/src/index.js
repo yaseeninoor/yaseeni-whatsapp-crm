@@ -142,10 +142,10 @@ async function handleAwniyyaBooking(env, value, conversationId, body) {
     data.customer_name=answer;
     const customerPhone=String(value.from||"");
     const enquiryId=id("awn");
-    await env.DB.prepare("INSERT INTO awniyya_travel_enquiries(id,conversation_id,customer_phone,customer_name,pickup,destination,travel_date,trip_type,vehicle_type,passengers,days,status,source) VALUES(?,?,?,?,?,?,?,?,?,?,?,'new','whatsapp')")
-      .bind(enquiryId,conversationId,customerPhone,data.customer_name,data.pickup,data.destination,data.travel_date,data.trip_type,data.vehicle_type,data.passengers,data.days).run();
+    await env.DB.prepare("INSERT INTO awniyya_travel_enquiries(id,business_id,customer_name,phone,service_type,pickup_location,drop_location,travel_date,passengers,vehicle_type,notes,status,created_by) VALUES(?,'awniyya',?,?,?,?,?,?,?,?,?,'new','whatsapp')")
+      .bind(enquiryId,data.customer_name,customerPhone,data.trip_type,data.pickup,data.destination,data.travel_date,data.passengers,data.vehicle_type,JSON.stringify({conversationId,days:data.days})).run();
     await env.DB.prepare("DELETE FROM awniyya_booking_sessions WHERE conversation_id=?").bind(conversationId).run();
-    const summary="உங்கள் Awniyya Travels Booking Enquiry பதிவு செய்யப்பட்டது.\\n\\nTrip: "+data.trip_type+"\\nPickup: "+data.pickup+"\\nDestination: "+data.destination+"\\nDate: "+data.travel_date+"\\nVehicle: "+data.vehicle_type+"\\nPassengers: "+data.passengers+"\\nDays: "+data.days+"\\nName: "+data.customer_name+"\\nContact: +"+customerPhone+"\\n\\nஇது booking confirmation அல்ல. வாகன availability மற்றும் இறுதி கட்டணத்தை Awniyya Travels குழு உறுதிப்படுத்தும். உதவி: +91 93614 72342";
+    const summary="உங்கள் Awniyya Travels Booking Enquiry பதிவு செய்யப்பட்டது.\\n\\nTrip: "+data.trip_type+"\\nPickup: "+data.pickup+"\nDestination: "+data.destination+"\nDate: "+data.travel_date+"\nVehicle: "+data.vehicle_type+"\nPassengers: "+data.passengers+"\nDays: "+data.days+"\nName: "+data.customer_name+"\\nContact: +"+customerPhone+"\n\nஇது booking confirmation அல்ல. வாகன availability மற்றும் இறுதி கட்டணத்தை Awniyya Travels குழு உறுதிப்படுத்தும். உதவி: +91 93614 72342";
     await sendWhatsAppText(env,value.from,summary,conversationId,"AIR");
     console.log("Awniyya booking enquiry saved",JSON.stringify({enquiryId,conversationId}));
     return {handled:true};
