@@ -164,6 +164,19 @@ button{min-height:42px;touch-action:manipulation}
  .inbox-shell.mobile-chat-open .crm-tools button{justify-self:start}
 }
 
+
+/* WhatsApp-like mobile bottom navigation */
+.mobile-bottom-nav{display:none}
+@media(max-width:700px){
+ #dashboard{padding-bottom:calc(88px + env(safe-area-inset-bottom))}
+ .mobile-bottom-nav{position:fixed;z-index:30;left:0;right:0;bottom:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:2px;padding:8px 8px calc(8px + env(safe-area-inset-bottom));background:rgba(17,27,33,.97);border-top:1px solid #2a3b43;backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px)}
+ .mobile-nav-item{min-width:0;min-height:54px;padding:5px 2px;background:transparent;color:#aebac1;border-radius:12px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:11px;font-weight:600}
+ .mobile-nav-item .nav-icon{font-size:20px;line-height:1.1}
+ .mobile-nav-item.active{background:#183b35;color:#00d9a0}
+ .mobile-nav-item:focus-visible{outline:2px solid #00a884;outline-offset:2px}
+ body{padding-bottom:0}
+}
+
 </style></head><body>
 <section class="card auth" id="auth">
 <div class="logo">Y</div><h1>Yaseeni WhatsApp CRM</h1><p class="muted">Secure team workspace. Sign in with your admin account.</p>
@@ -177,6 +190,12 @@ button{min-height:42px;touch-action:manipulation}
 <section class="card" id="workspaceCard"><div class="top"><h2>Workspace</h2><div class="admin-actions"><label for="workspaceMenu" class="muted">Open section</label><select id="workspaceMenu" class="secondary small" style="min-width:210px"><option value="">Select menu…</option><option value="inbox">WhatsApp Inbox</option><option value="contacts">Contacts</option><option value="analytics">Analytics</option><option value="awniyya">Awniyya Bookings</option><option value="ai">AI Agent & Training</option><option value="team">Team Management</option></select></div></div><div class="hidden" aria-hidden="true"><button id="showInbox" type="button"></button><button id="showContacts" type="button"></button><button id="showAnalytics" type="button"></button><button id="showAwniyya" type="button"></button></div><div id="workspace"><p class="muted">Choose Inbox or Contacts to view your WhatsApp CRM data.</p></div></section>
 <section class="card" id="aiAgentPanel"><div class="top"><div><h2>🤖 AI Agent & Training</h2><p class="muted">Teach your assistant with approved business information, then enable automatic WhatsApp replies.</p></div><span id="aiState" class="pill">Loading…</span></div><div class="field"><label>AI instructions</label><textarea id="aiPrompt" rows="3" style="width:100%;padding:12px;border-radius:10px;background:#202c33;color:#e9edef;border:1px solid #35464f" placeholder="Example: Reply politely in Tamil, English or Arabic. Keep replies short. Never guess prices."></textarea></div><div class="top"><button class="secondary" id="saveAiPrompt">Save instructions</button><button id="aiToggle" class="secondary">Enable auto-reply</button></div><p class="notice">Auto-reply is OFF by default. Enable it only after adding and checking training information. The AI replies to new text messages; duplicate webhook deliveries are ignored.</p><hr style="border-color:#26353d;width:100%;margin:12px 0"><h2>Teach the AI</h2><div class="field"><label>Topic / title</label><input id="knowledgeTitle" placeholder="Business hours, services, prices, FAQs…"></div><div class="field"><label>Training information</label><textarea id="knowledgeContent" rows="5" style="width:100%;padding:12px;border-radius:10px;background:#202c33;color:#e9edef;border:1px solid #35464f" placeholder="Write the facts and answers the AI should learn. Do not add passwords or private customer data."></textarea></div><button id="teachAi">Save training information</button><div id="knowledgeList" class="crm-notes" style="margin-top:14px"></div><div class="error" id="aiError" role="status"></div></section><section class="card hidden" id="teamPanel"><div class="top"><div><h2>Team Management</h2><p class="muted">Maximum 4 accounts including the owner.</p></div><button class="secondary small" id="reloadTeam">Refresh</button></div>
 <div id="adminList"></div><h2 style="margin-top:24px">Add Admin</h2><div class="formgrid"><div class="field"><label>New username</label><input id="newUsername" placeholder="e.g. admin02" autocomplete="off"></div><div class="field"><label>Temporary password (12+ characters)</label><input id="newPassword" type="password" placeholder="Create a strong password" autocomplete="new-password"></div></div><button id="addAdmin">Create Admin</button><p class="notice">Share the temporary password securely with the admin. It is never displayed again.</p><div class="error" id="teamError"></div></section>
+<nav class="mobile-bottom-nav" id="mobileBottomNav" aria-label="Main navigation">
+<button type="button" class="mobile-nav-item active" data-nav="inbox"><span class="nav-icon">▤</span><span>Inbox</span></button>
+<button type="button" class="mobile-nav-item" data-nav="contacts"><span class="nav-icon">♙</span><span>Contacts</span></button>
+<button type="button" class="mobile-nav-item" data-nav="awniyya"><span class="nav-icon">▣</span><span>Bookings</span></button>
+<button type="button" class="mobile-nav-item" data-nav="settings"><span class="nav-icon">⚙</span><span>Settings</span></button>
+</nav>
 </main>
 <script>
 let currentAdminUsername="";const $=id=>document.getElementById(id),showError=(id,m)=>$(id).textContent=m;
@@ -376,6 +395,20 @@ $("showContacts").onclick=()=>loadContacts().catch(e=>alert(e.message));
 $("showAwniyya").onclick=()=>loadAwniyyaEnquiries().catch(e=>alert(e.message));
 $("showAnalytics").onclick=async()=>{const host=$("workspace");host.replaceChildren();host.append(el("h2","","CRM Analytics · Last 7 days"));try{const d=await api("/api/analytics");const panel=el("div","crm-panel");panel.append(el("h3","","Daily messages"));(d.daily||[]).forEach(x=>panel.append(el("div","admin",x.day+" — "+x.total+" messages")));panel.append(el("h3","","Conversations by admin"));(d.byAdmin||[]).forEach(x=>panel.append(el("div","admin",x.assigned_to+" — "+x.total)));panel.append(el("h3","","Customer tags"));Object.entries(d.tags||{}).forEach(([k,v])=>panel.append(el("div","admin",k+" — "+v)));if(!d.daily?.length&&!d.byAdmin?.length&&!Object.keys(d.tags||{}).length)panel.append(el("p","muted","Analytics will appear as CRM activity is recorded."));host.append(panel)}catch(e){host.append(el("p","error",e.message))}};
 $("workspaceMenu").onchange=()=>{const v=$("workspaceMenu").value;if(v==="inbox")$("showInbox").click();else if(v==="contacts")$("showContacts").click();else if(v==="analytics")$("showAnalytics").click();else if(v==="awniyya")$("showAwniyya").click();else if(v==="ai"||v==="team"){const el=$(v==="ai"?"aiAgentPanel":"teamPanel");if(el.classList.contains("hidden")){alert("This section is available to the owner account only.");return}el.scrollIntoView({behavior:"smooth",block:"start"})}};
+
+function setMobileNavActive(key){document.querySelectorAll(".mobile-nav-item").forEach(b=>{const active=b.dataset.nav===key;b.classList.toggle("active",active);if(active)b.setAttribute("aria-current","page");else b.removeAttribute("aria-current")})}
+document.querySelectorAll(".mobile-nav-item").forEach(btn=>btn.addEventListener("click",()=>{
+ const key=btn.dataset.nav;
+ if(key==="inbox"){$("showInbox").click();$("workspaceMenu").value="inbox";setMobileNavActive(key)}
+ else if(key==="contacts"){$("showContacts").click();$("workspaceMenu").value="contacts";setMobileNavActive(key)}
+ else if(key==="awniyya"){$("showAwniyya").click();$("workspaceMenu").value="awniyya";setMobileNavActive(key)}
+ else if(key==="settings"){
+  $("workspaceMenu").value="ai";
+  const target=$("aiAgentPanel");
+  if(target){target.scrollIntoView({behavior:"smooth",block:"start"});setMobileNavActive(key)}
+ }
+}));
+
 $("logout").onclick=async()=>{try{await api("/api/auth/logout",{})}finally{$("dashboard").classList.add("hidden");$("auth").classList.remove("hidden");$("password").value=""}};
 refresh().then(()=>startInboxAutoRefresh()).catch(()=>{});
 </script><script>if("serviceWorker" in navigator){window.addEventListener("load",()=>navigator.serviceWorker.register("/sw.js").catch(e=>console.warn("PWA service worker:",e)));}</script>
