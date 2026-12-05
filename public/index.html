@@ -61,6 +61,63 @@ input{background:#202c33;border:1px solid #33434b;border-radius:9px;color:#e9ede
 @media(min-width:701px){.inbox-shell{min-height:72vh}.chat-list{max-height:calc(72vh - 150px)}.chat-messages{max-height:none;min-height:420px}}
 @media(max-width:700px){.wrap{padding:12px 10px 28px}.card{padding:15px;margin-bottom:12px}.auth{margin:5vh 12px;padding:22px}.inbox-shell{border-radius:10px}.chat-list{max-height:280px}.chat-pane{min-height:560px}.chat-messages{min-height:390px;padding:14px}.composer{position:sticky;bottom:0;z-index:2}.stats{gap:8px}.stat{padding:12px}.stat strong{font-size:22px}}
 
+
+/* Mobile-first app layout */
+html{min-height:100%;background:#0b141a; -webkit-text-size-adjust:100%; overscroll-behavior-y:contain}
+body{min-height:100dvh;padding:0}
+button,input,textarea,select{font-size:16px}
+button{min-height:42px;touch-action:manipulation}
+.wrap{padding:clamp(10px,2.5vw,26px);padding-bottom:calc(24px + env(safe-area-inset-bottom))}
+.auth{width:min(100% - 24px,440px)}
+.top{align-items:center}
+#dashboard>.card:first-child{position:relative}
+#dashboard>.card:first-child .top{align-items:center}
+#dashboard>.card:first-child .top>div{min-width:0}
+#dashboard>.card:first-child h1{font-size:clamp(21px,4vw,28px);overflow-wrap:anywhere}
+.inbox-shell{height:min(78dvh,900px);min-height:560px}
+.chat-pane{min-height:0}
+.chat-messages{overscroll-behavior:contain}
+.composer{padding:10px;padding-bottom:calc(10px + env(safe-area-inset-bottom))}
+.composer textarea{font-size:16px;line-height:1.4}
+.chat-top{position:sticky;top:0;z-index:3}
+.crm-panel{padding-bottom:18px}
+@media(max-width:700px){
+ body{font-size:15px}
+ .wrap{padding:10px 9px calc(18px + env(safe-area-inset-bottom))}
+ .card{border-radius:13px}
+ #dashboard>.card:first-child{padding:15px}
+ #dashboard>.card:first-child .logo{width:42px;height:42px}
+ #dashboard>.card:first-child h1{margin:9px 0 3px}
+ #dashboard>.card:first-child .muted{margin:4px 0}
+ .stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .stat{min-width:0}
+ .stat small{font-size:11px}
+ .inbox-shell{display:block;height:calc(100dvh - 250px);min-height:520px;max-height:850px;overflow:hidden}
+ .inbox-list{height:100%;display:flex;flex-direction:column}
+ .inbox-head{position:sticky;top:0;z-index:2}
+ .chat-list{flex:1;max-height:none;overflow-y:auto;-webkit-overflow-scrolling:touch}
+ .chat-pane{display:none;height:100%;min-height:0}
+ .inbox-shell.mobile-chat-open .inbox-list{display:none}
+ .inbox-shell.mobile-chat-open .chat-pane{display:flex}
+ .chat-messages{flex:1;min-height:0;max-height:none;padding:12px}
+ .composer{position:sticky;bottom:0;z-index:4}
+ .crm-tools{flex-wrap:wrap}
+ .crm-tools select{flex:1;min-width:0}
+ .crm-panel{overflow-y:auto;max-height:34dvh}
+ .bubble{max-width:88%;font-size:15px}
+ .admin{gap:8px}
+ .admin-actions button{flex:1}
+ .formgrid{grid-template-columns:minmax(0,1fr)}
+}
+@media(max-width:380px){
+ .wrap{padding-left:7px;padding-right:7px}
+ .stats{gap:6px}
+ .stat{padding:10px}
+ .stat strong{font-size:20px}
+ .admin-actions{width:100%}
+ .admin-actions button{min-width:0}
+}
+
 </style></head><body>
 <section class="card auth" id="auth">
 <div class="logo">Y</div><h1>Yaseeni WhatsApp CRM</h1><p class="muted">Secure team workspace. Sign in with your admin account.</p>
@@ -112,10 +169,10 @@ async function loadInbox(keepThread=false){
 }
 function showEmptyChat(pane){pane.replaceChildren();const box=el("div","chat-empty");const inner=el("div","");inner.append(el("div","","💬"),el("h2","","Your conversations"),el("p","muted","Select a customer on the left to view messages and reply."));box.append(inner);pane.append(box)}
 async function loadThread(id,name,insideRefresh=false){
- activeConversation={id,name};const host=$("workspace");let pane=host.querySelector(".chat-pane");if(!pane){await loadInbox(true);pane=host.querySelector(".chat-pane");if(!pane)return}
+ activeConversation={id,name};const host=$("workspace");const shell=host.querySelector(".inbox-shell");if(shell)shell.classList.add("mobile-chat-open");let pane=host.querySelector(".chat-pane");if(!pane){await loadInbox(true);pane=host.querySelector(".chat-pane");if(!pane)return}
  pane.replaceChildren();
  const top=el("div","chat-top"),avatar=el("div","avatar",(name.trim()[0]||"?").toUpperCase()),details=el("div","");details.append(el("strong","",name),el("small","","WhatsApp conversation · Replying as: "+(currentAdminUsername||"Team")));top.append(avatar,details);
- const back=el("button","secondary small","← Chats");back.onclick=()=>{activeConversation=null;loadInbox()};back.style.marginLeft="auto";top.append(back);pane.append(top);
+ const back=el("button","secondary small","← Chats");back.onclick=()=>{activeConversation=null;const s=$("workspace").querySelector(".inbox-shell");if(s)s.classList.remove("mobile-chat-open");if(window.matchMedia("(max-width:700px)").matches){const p=$("workspace").querySelector(".chat-pane");if(p)p.replaceChildren();}else loadInbox()};back.style.marginLeft="auto";top.append(back);pane.append(top);
  const messages=el("div","chat-messages");messages.append(el("p","muted","Loading messages…"));pane.append(messages);
  let d;try{d=await api("/api/conversations/"+encodeURIComponent(id)+"/messages")}catch(e){messages.replaceChildren(el("p","error",e.message));return}
  messages.replaceChildren();
