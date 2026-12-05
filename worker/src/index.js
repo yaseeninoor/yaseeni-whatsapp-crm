@@ -31,7 +31,9 @@ async function ensureCrmFeatures(env) {
     env.DB.prepare("CREATE TABLE IF NOT EXISTS conversation_meta (conversation_id TEXT PRIMARY KEY, assigned_to TEXT, tags_json TEXT NOT NULL DEFAULT '[]', updated_at TEXT NOT NULL DEFAULT (datetime('now')) )"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS conversation_notes (id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL, admin_username TEXT NOT NULL, note TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')) )"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS quick_replies (id TEXT PRIMARY KEY, title TEXT NOT NULL, body TEXT NOT NULL, created_by TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')) )"),
-    env.DB.prepare("CREATE TABLE IF NOT EXISTS followup_reminders (id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL, admin_username TEXT NOT NULL, note TEXT NOT NULL, due_at TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', created_at TEXT NOT NULL DEFAULT (datetime('now')), completed_at TEXT)")
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS followup_reminders (id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL, admin_username TEXT NOT NULL, note TEXT NOT NULL, due_at TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', created_at TEXT NOT NULL DEFAULT (datetime('now')), completed_at TEXT)"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS crm_notifications (id TEXT PRIMARY KEY, title TEXT NOT NULL, body TEXT NOT NULL, sender_name TEXT, sender_phone TEXT, conversation_id TEXT, business TEXT NOT NULL DEFAULT 'WhatsApp', created_at TEXT NOT NULL DEFAULT (datetime('now')), read_at TEXT)"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS push_subscriptions (id TEXT PRIMARY KEY, admin_username TEXT NOT NULL, endpoint TEXT NOT NULL UNIQUE, p256dh TEXT NOT NULL, auth TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')))"),
   ]);
 }
 
@@ -76,6 +78,58 @@ async function ensureAiTables(env) {
     env.DB.prepare("INSERT OR IGNORE INTO ai_knowledge(id,title,content,created_by) VALUES('awniyya-website-v1','Awniyya Travels — official website information',?,'system')").bind(AWNIYYA_WEBSITE_KNOWLEDGE)
   ]);
 }
+
+function bytesToB64(bytes){return b64u(bytes)}
+function concatBytes(...arrays){const n=arrays.reduce((s,a)=>s+a.length,0),out=new Uint8Array(n);let p=0;for(const a of arrays){out.set(a,p);p+=a.length}return out}
+async function hkdf(secret,salt,info,length){const key=await crypto.subtle.importKey("raw",secret,"HKDF",false,["deriveBits"]);return new Uint8Array(await crypto.subtle.deriveBits({name:"HKDF",hash:"SHA-256",salt,info},key,length*8))}
+async function sendWebPush(env,sub,payload){
+ const pub=String(env.VAPID_PUBLIC_KEY||"").trim(),priv=String(env.VAPID_PRIVATE_KEY||"").trim(),subject=String(env.VAPID_SUBJECT||"mailto:admin@yaseenis.com");
+ if(!pub||!priv)throw new Error("VAPID keys not configured");
+ const endpoint=new URL(sub.endpoint),audience=endpoint.origin,now=Math.floor(Date.now()/1000);
+ const header=b64u(enc.encode(JSON.stringify({typ:"JWT",alg:"ES256"}))),claims=b64u(enc.encode(JSON.stringify({aud:audience,exp:now+3600,sub:subject}))),unsigned=header+"."+claims;
+ const signingKey=await crypto.subtle.importKey("pkcs8",unb64u(priv),{name:"ECDSA",namedCurve:"P-256"},false,["sign"]);
+ const signature=new Uint8Array(await crypto.subtle.sign({name:"ECDSA",hash:"SHA-256"},signingKey,enc.encode(unsigned)));
+ const token=unsigned+"."+b64u(signature);
+ const clientPub=unb64u(sub.p256dh),auth=unb64u(sub.auth);
+ const clientKey=await crypto.subtle.importKey("raw",clientPub,{name:"ECDH",namedCurve:"P-256"},false,[]);
+ const serverKeys=await crypto.subtle.generateKey({name:"ECDH",namedCurve:"P-256"},true,["deriveBits"]);
+ const serverPub=new Uint8Array(await crypto.subtle.exportKey("raw",serverKeys.publicKey));
+ const shared=new Uint8Array(await crypto.subtle.deriveBits({name:"ECDH",public:clientKey},serverKeys.privateKey,256));
+ const authPrk=await hkdf(shared,auth,concatBytes(enc.encode("WebPush: info\\0"),clientPub,serverPub),32);
+ const salt=crypto.getRandomValues(new Uint8Array(16));
+ const cek=await hkdf(authPrk,salt,enc.encode("Content-Encoding: aes128gcm\\0"),16);
+ const nonce=await hkdf(authPrk,salt,enc.encode("Content-Encoding: nonce\\0"),12);
+ const plain=concatBytes(enc.encode(JSON.stringify(payload)),new Uint8Array([2]));
+ const aes=await crypto.subtle.importKey("raw",cek,{name:"AES-GCM"},false,["encrypt"]);
+ const cipher=new Uint8Array(await crypto.subtle.encrypt({name:"AES-GCM",iv:nonce},aes,plain));
+ const rs=new Uint8Array([0,0,16,0]);
+ const body=concatBytes(salt,rs,new Uint8Array([serverPub.length]),serverPub,cipher);
+ const response=await fetch(sub.endpoint,{method:"POST",headers:{"TTL":"60","Content-Encoding":"aes128gcm","Content-Type":"application/octet-stream","Authorization":"vapid t="+token+", k="+pub},body});
+ if(!response.ok&&response.status!==201&&response.status!==202)throw new Error("Push endpoint returned "+response.status);
+}
+async function notifyInbound(env,conversationId,value){
+ const message=String(value.text?.body||value.button?.text||value.interactive?.list_reply?.title||value.interactive?.button_reply?.title||"New WhatsApp message").slice(0,500);
+ const sender=await env.DB.prepare("SELECT p.name,p.phone,p.wa_id FROM conversations c JOIN contacts p ON p.id=c.contact_id WHERE c.id=?").bind(conversationId).first();
+ const name=String(sender?.name||sender?.phone||sender?.wa_id||"WhatsApp customer");
+ const phone=String(sender?.phone||sender?.wa_id||"");
+ const business="Yaseeni / Awniyya";
+ const nid=id("ntf");
+ await env.DB.prepare("INSERT INTO crm_notifications(id,title,body,sender_name,sender_phone,conversation_id,business) VALUES(?,?,?,?,?,?,?)")
+  .bind(nid,"New WhatsApp message",message,name,phone,conversationId,business).run();
+ const subscriptions=await env.DB.prepare("SELECT id,endpoint,p256dh,auth FROM push_subscriptions").all();
+ for(const sub of subscriptions.results||[]){
+  try{await sendWebPush(env,sub,{title:"New WhatsApp message",body:name+" · "+message,tag:nid,url:"/?conversation="+encodeURIComponent(conversationId),conversationId,sender:name,phone})}
+  catch(error){console.error("Web push failed",String(error?.message||error));if(String(error?.message||"").includes("404")||String(error?.message||"").includes("410"))await env.DB.prepare("DELETE FROM push_subscriptions WHERE id=?").bind(sub.id).run()}
+ }
+ if(env.RESEND_API_KEY&&env.NOTIFY_EMAIL){
+  try{
+   const html="<h2>New WhatsApp message</h2><p><b>Customer:</b> "+escapeHtml(name)+"</p><p><b>Number:</b> "+escapeHtml(phone)+"</p><p><b>Business:</b> "+escapeHtml(business)+"</p><p><b>Message:</b><br>"+escapeHtml(message).replaceAll("\\n","<br>")+"</p><p><a href='https://wa.yaseenis.com/?conversation="+encodeURIComponent(conversationId)+"'>Open CRM conversation</a></p>";
+   const r=await fetch("https://api.resend.com/emails",{method:"POST",headers:{"Authorization":"Bearer "+env.RESEND_API_KEY,"Content-Type":"application/json"},body:JSON.stringify({from:env.NOTIFY_FROM||"Yaseeni CRM <notifications@yaseenis.com>",to:[env.NOTIFY_EMAIL],subject:"WhatsApp: "+name+" sent a message",html})});
+   if(!r.ok)console.error("CRM notification email failed",await r.text());
+  }catch(error){console.error("CRM notification email error",String(error?.message||error))}
+ }
+}
+function escapeHtml(v){return String(v||"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
 async function sendWhatsAppMenu(env, to, conversationId) {
   if(!env.META_ACCESS_TOKEN||!env.META_PHONE_NUMBER_ID||!env.META_GRAPH_VERSION)throw new Error("WhatsApp API credentials are not configured");
   const graphUrl="https://graph.facebook.com/"+encodeURIComponent(env.META_GRAPH_VERSION)+"/"+encodeURIComponent(env.META_PHONE_NUMBER_ID)+"/messages";
@@ -325,6 +379,7 @@ async function handle(request,env) {
         const saved=await saveIncomingMessage(env,{...message,contacts:value.contacts});
         received++;
         console.log("CRM inbound message",JSON.stringify({messageId:message.id||null,type:message.type||null,hasFrom:Boolean(message.from),inserted:saved.inserted,conversationId:saved.conversationId||null}));
+        if(saved.inserted&&saved.conversationId){try{await notifyInbound(env,saved.conversationId,{...message,contacts:value.contacts})}catch(error){console.error("Inbound notification failed",String(error?.message||error))}}
         if(saved.inserted&&(message.type==="text"||message.type==="interactive")){
           try{await runAutoReply(env,{...message,contacts:value.contacts},saved.conversationId)}
           catch(error){console.error("AI auto-reply failed",JSON.stringify({messageId:message.id,error:String(error?.message||error)}))}
@@ -574,6 +629,28 @@ async function handle(request,env) {
       if(data.status!=="done"&&data.status!=="pending")return json({error:"Invalid reminder status"},400);
       const result=await env.DB.prepare("UPDATE followup_reminders SET status=?,completed_at=CASE WHEN ?='done' THEN datetime('now') ELSE NULL END WHERE id=?").bind(data.status,data.status,reminderId).run();
       if(!Number(result.meta?.changes||0))return json({error:"Reminder not found"},404);
+      return json({ok:true});
+    }
+    if(path==="/api/notifications"&&request.method==="GET"){
+      const {results}=await env.DB.prepare("SELECT id,title,body,sender_name,sender_phone,conversation_id,business,created_at,read_at FROM crm_notifications ORDER BY created_at DESC LIMIT 60").all();
+      const unread=await env.DB.prepare("SELECT COUNT(*) AS total FROM crm_notifications WHERE read_at IS NULL").first();
+      return json({notifications:results,unread:Number(unread?.total||0)});
+    }
+    if(path==="/api/notifications/read"&&request.method==="POST"){
+      await env.DB.prepare("UPDATE crm_notifications SET read_at=datetime('now') WHERE read_at IS NULL").run();return json({ok:true});
+    }
+    if(path==="/api/push/public-key"&&request.method==="GET")return json({publicKey:env.VAPID_PUBLIC_KEY||""});
+    if(path==="/api/push/subscribe"&&request.method==="POST"){
+      let data;try{data=await request.json()}catch{return json({error:"Invalid subscription"},400)}
+      const sub=data.subscription||{},endpoint=String(sub.endpoint||"");
+      const p256dh=String(sub.keys?.p256dh||""),auth=String(sub.keys?.auth||"");
+      if(!endpoint.startsWith("https://")||!p256dh||!auth)return json({error:"Invalid browser push subscription"},400);
+      await env.DB.prepare("INSERT INTO push_subscriptions(id,admin_username,endpoint,p256dh,auth) VALUES(?,?,?,?,?) ON CONFLICT(endpoint) DO UPDATE SET admin_username=excluded.admin_username,p256dh=excluded.p256dh,auth=excluded.auth").bind(id("push"),session.sub,endpoint,p256dh,auth).run();
+      return json({ok:true});
+    }
+    if(path==="/api/push/subscribe"&&request.method==="DELETE"){
+      let data={};try{data=await request.json()}catch{}
+      if(data.endpoint)await env.DB.prepare("DELETE FROM push_subscriptions WHERE endpoint=? AND admin_username=?").bind(String(data.endpoint),session.sub).run();
       return json({ok:true});
     }
     if(request.method==="GET"&&path==="/api/contacts"){
