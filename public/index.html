@@ -228,10 +228,37 @@ button{min-height:42px;touch-action:manipulation}
 
 
 @media(max-width:700px){#adminList .admin{display:flex;flex-direction:column;align-items:stretch;gap:12px}#adminList .admin-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:100%;gap:8px}#adminList .admin-actions button{width:100%;min-height:42px;white-space:normal}}
+
+/* Refined WhatsApp-inspired secure login */
+.auth{position:relative;isolation:isolate;overflow:hidden;max-width:440px!important;width:calc(100% - 32px)!important;margin:clamp(28px,8vh,90px) auto 32px!important;padding:clamp(24px,6vw,38px)!important;border:1px solid #263a40!important;border-radius:28px!important;background:linear-gradient(155deg,#17252b 0%,#101b20 58%,#0d171c 100%)!important;box-shadow:0 24px 70px #0008!important}
+.auth:before{content:"";position:absolute;z-index:-1;width:250px;height:250px;right:-115px;top:-135px;border-radius:50%;background:radial-gradient(circle,#00a88435,transparent 70%)}
+.login-brand{display:flex;align-items:center;gap:14px;margin-bottom:22px}
+.login-brand .logo{display:grid;place-items:center;width:58px;height:58px;flex:0 0 58px;border-radius:19px;background:linear-gradient(145deg,#00bd91,#008f70);color:#062e26;font-size:30px;font-weight:850;box-shadow:0 8px 24px #00a88435}
+.login-kicker{display:block;color:#00c99a;font-size:10px;letter-spacing:1.7px;font-weight:800;margin-bottom:5px}
+.login-brand h1{font-size:25px;line-height:1.15;margin:0;color:#f1f5f6}
+.login-intro{font-size:14px;line-height:1.55;margin:0 0 30px;color:#aab9bf}
+.login-welcome{margin:0 0 22px}
+.login-welcome h2{font-size:23px;margin:0 0 6px;color:#f1f5f6}
+.login-welcome p{margin:0;color:#91a2aa;font-size:13px}
+#loginBox .field{margin:0 0 18px;gap:8px}
+#loginBox .field label{font-size:12px;font-weight:700;color:#c4d0d4}
+.login-input-wrap{display:flex;align-items:center;gap:11px;min-height:54px;padding:0 15px;border:1px solid #34474f;border-radius:15px;background:#202e35;transition:border-color .18s,box-shadow .18s}
+.login-input-wrap:focus-within{border-color:#00a884;box-shadow:0 0 0 3px #00a88422}
+.login-input-wrap>span{color:#91aaa9;font-size:19px;width:20px;text-align:center}
+#loginBox .login-input-wrap input{flex:1;min-width:0;width:100%;min-height:52px;padding:0;border:0!important;outline:0!important;background:transparent!important;box-shadow:none!important;color:#f3f6f7;font-size:15px}
+#loginBox .login-input-wrap input::placeholder{color:#82939a}
+#login{display:flex;align-items:center;justify-content:space-between;width:100%;min-height:54px;margin-top:8px;padding:0 19px;border:0;border-radius:16px;background:#00a884;color:#062e26;font-size:15px;font-weight:800;box-shadow:0 8px 22px #00a88425}
+#login:active{transform:scale(.99)}
+#toggle{border:1px solid #34474f!important;background:#1b2a30!important;color:#c2d0d4!important;border-radius:14px!important;min-height:48px}
+#authError{margin-top:14px}
+#setupBox .field{margin:14px 0}
+@media(max-width:520px){.auth{margin:clamp(22px,8vh,70px) auto 24px!important;border-radius:24px!important}.login-brand h1{font-size:23px}}
+
 </style></head><body>
 <section class="card auth" id="auth">
-<div class="logo">Y</div><h1>Yaseeni WhatsApp CRM</h1><p class="muted">Secure team workspace. Sign in with your admin account.</p>
-<div id="loginBox"><div class="field"><label>Username</label><input id="username" value="yaseeninoor" autocomplete="username"></div><div class="field"><label>Password</label><input id="password" type="password" autocomplete="current-password"></div><button id="login">Sign in</button></div>
+<div class="login-brand"><div class="logo">Y</div><div><span class="login-kicker">PRIVATE TEAM WORKSPACE</span><h1>Yaseeni CRM</h1></div></div><p class="muted login-intro">Your conversations, contacts and bookings — all in one secure place.</p>
+<div class="login-welcome"><h2>Welcome back</h2><p>Sign in to continue to your workspace.</p></div>
+<div id="loginBox"><div class="field"><label for="username">Username</label><div class="login-input-wrap"><span aria-hidden="true">＠</span><input id="username" placeholder="Enter your username" autocomplete="username" autocapitalize="none" spellcheck="false"></div></div><div class="field"><label for="password">Password</label><div class="login-input-wrap"><span aria-hidden="true">⌑</span><input id="password" type="password" placeholder="Enter your password" autocomplete="current-password"></div></div><button id="login"><span>Sign in securely</span><span aria-hidden="true">→</span></button></div>
 <div id="setupBox" class="hidden"><p class="muted">First-time owner setup. Create the owner account. Keep your setup token private.</p><div class="field"><label>One-time setup token</label><input id="setupToken" type="password" autocomplete="off"></div><div class="field"><label>Owner username</label><input id="setupUsername" value="yaseeninoor" readonly></div><div class="field"><label>Create password (12+ characters)</label><input id="setupPassword" type="password" autocomplete="new-password"></div><button id="setup">Create owner account</button></div>
 <button class="secondary" id="toggle" style="width:100%;margin-top:12px">First time? Set up owner account</button><div class="error" id="authError" role="status"></div>
 </section>
