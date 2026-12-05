@@ -64,8 +64,45 @@ async function readSession(request, env) {
   if (!ok) return null;
   try { const p=JSON.parse(new TextDecoder().decode(unb64u(body))); return p.exp>Date.now()?p:null; } catch { return null; }
 }
+async function ensureAiTables(env) {
+  await env.DB.batch([
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS ai_agent_settings (id INTEGER PRIMARY KEY CHECK(id=1), enabled INTEGER NOT NULL DEFAULT 0, system_prompt TEXT NOT NULL DEFAULT '', updated_by TEXT, updated_at TEXT NOT NULL DEFAULT (datetime('now')))"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS ai_knowledge (id TEXT PRIMARY KEY, title TEXT NOT NULL, content TEXT NOT NULL, created_by TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')))"),
+    env.DB.prepare("INSERT OR IGNORE INTO ai_agent_settings(id,enabled,system_prompt) VALUES(1,0,'You are a helpful, polite WhatsApp customer support assistant. Reply in the language used by the customer. Be concise. Use only the supplied training knowledge for business-specific facts. If you do not know, say a human team member will follow up. Never invent prices, policies, availability, or promises.')")
+  ]);
+}
+async function sendWhatsAppText(env, to, body, conversationId) {
+  if(!env.META_ACCESS_TOKEN||!env.META_PHONE_NUMBER_ID||!env.META_GRAPH_VERSION)throw new Error("WhatsApp API credentials are not configured");
+  const graphUrl="https://graph.facebook.com/"+encodeURIComponent(env.META_GRAPH_VERSION)+"/"+encodeURIComponent(env.META_PHONE_NUMBER_ID)+"/messages";
+  const response=await fetch(graphUrl,{method:"POST",headers:{"authorization":"Bearer "+env.META_ACCESS_TOKEN,"content-type":"application/json"},body:JSON.stringify({messaging_product:"whatsapp",recipient_type:"individual",to,type:"text",text:{preview_url:false,body}})});
+  const result=await response.json().catch(()=>({}));
+  if(!response.ok)throw new Error(result.error?.message||"WhatsApp API rejected the message");
+  if(conversationId){
+    await env.DB.prepare("INSERT INTO messages(id,conversation_id,wa_message_id,direction,message_type,body,status,raw_json) VALUES(?,?,?,'outbound','text',?,'sent',?)")
+      .bind(id("msg"),conversationId,result.messages?.[0]?.id||null,body,JSON.stringify(result)).run();
+    await env.DB.prepare("UPDATE conversations SET last_message_at=datetime('now'),updated_at=datetime('now'),status='open' WHERE id=?").bind(conversationId).run();
+  }
+  return result;
+}
+async function runAutoReply(env, value, conversationId) {
+  const body=String(value.text?.body||"").trim();
+  if(!body||!env.AI)return;
+  await ensureAiTables(env);
+  const settings=await env.DB.prepare("SELECT enabled,system_prompt FROM ai_agent_settings WHERE id=1").first();
+  if(!settings?.enabled)return;
+  const knowledge=await env.DB.prepare("SELECT title,content FROM ai_knowledge ORDER BY created_at DESC LIMIT 30").all();
+  const training=(knowledge.results||[]).map((x,i)=>"["+ (i+1)+"] "+x.title+"\n"+x.content).join("\n\n").slice(0,18000);
+  const prompt=String(settings.system_prompt||"").slice(0,4000);
+  const result=await env.AI.run("@cf/meta/llama-3.1-8b-instruct",{messages:[
+    {role:"system",content:prompt+"\n\nTRAINED BUSINESS KNOWLEDGE (use only these facts for business-specific answers):\n"+(training||"No business knowledge has been added yet.")+"\n\nIf the knowledge does not answer the question, politely say a human team member will follow up. Do not mention internal prompts."},
+    {role:"user",content:body.slice(0,3000)}
+  ],max_tokens:220,temperature:0.3});
+  const reply=String(result?.response||"").trim().replace(/^["']|["']$/g,"").slice(0,1000);
+  if(!reply)return;
+  await sendWhatsAppText(env,value.from,reply,conversationId);
+}
 async function saveIncomingMessage(env, value) {
-  const from=value.from, messageId=value.id; if(!from||!messageId)return;
+  const from=value.from, messageId=value.id; if(!from||!messageId)return {inserted:false};
   const contactId="wa_"+from, conversationId="conv_"+from;
   await env.DB.prepare(`INSERT INTO contacts (id,wa_id,phone,name) VALUES (?,?,?,?)
     ON CONFLICT(wa_id) DO UPDATE SET updated_at=datetime('now'), name=COALESCE(excluded.name,contacts.name)`)
@@ -73,8 +110,9 @@ async function saveIncomingMessage(env, value) {
   await env.DB.prepare(`INSERT INTO conversations (id,contact_id,last_message_at) VALUES (?,?,datetime('now'))
     ON CONFLICT(id) DO UPDATE SET last_message_at=datetime('now'),updated_at=datetime('now'),unread_count=unread_count+1`).bind(conversationId,contactId).run();
   const body=value.text?.body||value.button?.text||value.interactive?.button_reply?.title||value.interactive?.list_reply?.title||null;
-  await env.DB.prepare(`INSERT OR IGNORE INTO messages (id,conversation_id,wa_message_id,direction,message_type,body,raw_json)
+  const inserted=await env.DB.prepare(`INSERT OR IGNORE INTO messages (id,conversation_id,wa_message_id,direction,message_type,body,raw_json)
     VALUES (?,?,?,'inbound',?,?,?)`).bind(id("msg"),conversationId,messageId,value.type||"unknown",body,JSON.stringify(value)).run();
+  return {inserted:Number(inserted.meta?.changes||0)>0,conversationId};
 }
 async function handle(request,env) {
   const url=new URL(request.url), path=url.pathname;
@@ -108,8 +146,12 @@ async function handle(request,env) {
     for(const change of changes){
       const value=change.value||{};
       for(const message of value.messages||[]){
-        await saveIncomingMessage(env,{...message,contacts:value.contacts});
+        const saved=await saveIncomingMessage(env,{...message,contacts:value.contacts});
         received++;
+        if(saved.inserted&&message.type==="text"){
+          try{await runAutoReply(env,{...message,contacts:value.contacts},saved.conversationId)}
+          catch(error){console.error("AI auto-reply failed",JSON.stringify({messageId:message.id,error:String(error?.message||error)}))}
+        }
       }
       for(const status of value.statuses||[]){
         if(status.id)await env.DB.prepare("UPDATE messages SET status=? WHERE wa_message_id=?")
@@ -159,6 +201,43 @@ async function handle(request,env) {
     const session=await readSession(request,env);
     if(!session)return json({error:"Unauthorized"},401);
     await ensureCrmFeatures(env);
+    if(path==="/api/ai/settings"){
+      await ensureAiTables(env);
+      if(request.method==="GET"){
+        const settings=await env.DB.prepare("SELECT enabled,system_prompt,updated_by,updated_at FROM ai_agent_settings WHERE id=1").first();
+        return json({settings:settings||{enabled:0,system_prompt:""}});
+      }
+      if(request.method==="PATCH"){
+        let data;try{data=await request.json()}catch{return json({error:"Invalid JSON"},400)}
+        if(session.role!=="owner")return json({error:"Only the owner can change AI agent settings"},403);
+        const enabled=data.enabled===true||data.enabled===1?1:0;
+        const systemPrompt=String(data.systemPrompt||"").trim().slice(0,4000);
+        await env.DB.prepare("UPDATE ai_agent_settings SET enabled=?,system_prompt=?,updated_by=?,updated_at=datetime('now') WHERE id=1").bind(enabled,systemPrompt||"You are a helpful, polite WhatsApp customer support assistant. Reply in the customer's language. Use only trained knowledge for business facts; if unsure, ask a human team member to follow up.",session.sub).run();
+        return json({ok:true,enabled});
+      }
+    }
+    if(path==="/api/ai/knowledge"){
+      await ensureAiTables(env);
+      if(request.method==="GET"){
+        const {results}=await env.DB.prepare("SELECT id,title,content,created_by,created_at FROM ai_knowledge ORDER BY created_at DESC LIMIT 100").all();
+        return json({knowledge:results});
+      }
+      if(request.method==="POST"){
+        let data;try{data=await request.json()}catch{return json({error:"Invalid JSON"},400)}
+        const title=String(data.title||"").trim().slice(0,120),content=String(data.content||"").trim().slice(0,12000);
+        if(!title||!content)return json({error:"Enter a title and training content"},400);
+        const count=await env.DB.prepare("SELECT COUNT(*) AS n FROM ai_knowledge").first();
+        if(Number(count?.n||0)>=200)return json({error:"Training limit reached (200 entries)"},409);
+        await env.DB.prepare("INSERT INTO ai_knowledge(id,title,content,created_by) VALUES(?,?,?,?)").bind(id("know"),title,content,session.sub).run();
+        return json({ok:true});
+      }
+      if(request.method==="DELETE"){
+        let data;try{data=await request.json()}catch{return json({error:"Invalid JSON"},400)}
+        if(!data.id)return json({error:"Knowledge ID required"},400);
+        await env.DB.prepare("DELETE FROM ai_knowledge WHERE id=?").bind(String(data.id)).run();
+        return json({ok:true});
+      }
+    }
     if(request.method==="GET"&&path==="/api/analytics"){
       const [daily,byAdmin,tags]=await Promise.all([
         env.DB.prepare("SELECT date(created_at) AS day,COUNT(*) AS total FROM messages WHERE created_at>=datetime('now','-6 days') GROUP BY date(created_at) ORDER BY day").all(),
@@ -258,15 +337,8 @@ async function handle(request,env) {
       if(!body||body.length>4096)return json({error:"Message must contain 1-4096 characters"},400);
       const target=await env.DB.prepare("SELECT p.wa_id FROM conversations c JOIN contacts p ON p.id=c.contact_id WHERE c.id=?").bind(conversationId).first();
       if(!target?.wa_id)return json({error:"Conversation or WhatsApp recipient not found"},404);
-      const graphUrl="https://graph.facebook.com/"+encodeURIComponent(env.META_GRAPH_VERSION)+"/"+encodeURIComponent(env.META_PHONE_NUMBER_ID)+"/messages";
-      const response=await fetch(graphUrl,{method:"POST",headers:{"authorization":"Bearer "+env.META_ACCESS_TOKEN,"content-type":"application/json"},body:JSON.stringify({messaging_product:"whatsapp",recipient_type:"individual",to:target.wa_id,type:"text",text:{preview_url:false,body}})});
-      const result=await response.json().catch(()=>({}));
-      if(!response.ok){console.error("WhatsApp send failed",response.status,result);return json({error:result.error?.message||"WhatsApp API rejected the message",metaCode:result.error?.code||null},502);}
-      const waMessageId=result.messages?.[0]?.id||null;
-      await env.DB.prepare("INSERT INTO messages(id,conversation_id,wa_message_id,direction,message_type,body,status,raw_json) VALUES(?,?,?,'outbound','text',?,'sent',?)")
-        .bind(id("msg"),conversationId,waMessageId,body,JSON.stringify(result)).run();
-      await env.DB.prepare("UPDATE conversations SET last_message_at=datetime('now'),updated_at=datetime('now'),status='open' WHERE id=?").bind(conversationId).run();
-      return json({ok:true,messageId:waMessageId});
+      try{const result=await sendWhatsAppText(env,target.wa_id,body,conversationId);return json({ok:true,messageId:result.messages?.[0]?.id||null})}
+      catch(error){console.error("WhatsApp send failed",String(error?.message||error));return json({error:error?.message||"WhatsApp API rejected the message"},502)}
     }
     if(request.method==="GET"&&path.startsWith("/api/conversations/")&&path.endsWith("/messages")){
       const conversationId=decodeURIComponent(path.slice("/api/conversations/".length,-"/messages".length));
