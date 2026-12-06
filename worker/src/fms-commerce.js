@@ -102,7 +102,7 @@ export async function createFmsWhatsAppCheckout(env,data){
  if(!name||!/^[0-9]{8,15}$/.test(String(phone).replace(/\D/g,""))||!address||!["masala","garments"].includes(division)||!Array.isArray(data.items)||!data.items.length||data.items.length>20)throw new Error("பெயர், தொலைபேசி, முகவரி மற்றும் பொருட்களைச் சரிபார்க்கவும்");
  let total=0,items=[];
  for(const line of data.items){
-  const p=await env.DB.prepare("SELECT id,division,name,sku,unit,price_paise,stock_qty FROM fms_products WHERE id=? AND is_active=1").bind(String(line.productId||"")).first();
+  const p=await env.DB.prepare("SELECT id,division,name,sku,unit,price_paise,base_weight_grams,price_ready,stock_qty FROM fms_products WHERE id=? AND is_active=1").bind(String(line.productId||"")).first();
   const qty=Math.floor(Number(line.quantity)),weight=Math.floor(Number(line.weightGrams||500));
   if(!p||p.division!==division||!Number.isInteger(qty)||qty<1||qty>100||!Number.isInteger(weight)||weight<50||weight>5000)throw new Error("Cart-ல் தவறான பொருள், எடை அல்லது quantity உள்ளது");
   if(!Number(p.price_ready))throw new Error(p.name+" விலை இன்னும் உறுதி செய்யப்படவில்லை. FMStore குழுவைத் தொடர்புகொள்ளுங்கள்.");
