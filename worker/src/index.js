@@ -300,6 +300,29 @@ async function sendFmsCart(env,value,conversationId,state){
  await saveFmsSession(env,conversationId,state);
  await sendFmsList(env,value.from,conversationId,summary,[{id:"fms_add_more",title:"Add more products",description:"Continue shopping"},{id:"fms_checkout",title:"Checkout",description:"Continue to customer details and payment"},{id:"fms_clear_cart",title:"Clear cart",description:"Remove all selected products"}],"Cart options");
 }
+async function extractWhatsAppImageText(env,message){
+ const mediaId=String(message.image?.id||"").trim();
+ if(!mediaId)throw new Error("படத்தில் WhatsApp media ID இல்லை");
+ const token=String(env.META_ACCESS_TOKEN||env.WHATSAPP_ACCESS_TOKEN||"").trim();
+ const version=String(env.META_GRAPH_VERSION||"v27.0");
+ if(!token)throw new Error("WhatsApp media access token அமைக்கப்படவில்லை");
+ const meta=await fetch("https://graph.facebook.com/"+version+"/"+encodeURIComponent(mediaId),{headers:{Authorization:"Bearer "+token}});
+ const media=await meta.json().catch(()=>({}));
+ if(!meta.ok||!media.url)throw new Error(media.error?.message||"WhatsApp image URL பெற முடியவில்லை");
+ const file=await fetch(media.url,{headers:{Authorization:"Bearer "+token}});
+ if(!file.ok)throw new Error("WhatsApp image download தோல்வியடைந்தது");
+ const type=String(file.headers.get("content-type")||media.mime_type||"image/jpeg").split(";")[0];
+ if(!type.startsWith("image/"))throw new Error("படக் கோப்பு format ஆதரிக்கப்படவில்லை");
+ const bytes=new Uint8Array(await file.arrayBuffer());
+ if(bytes.length>5*1024*1024)throw new Error("படம் 5 MB-ஐ விட அதிகமாக உள்ளது");
+ const result=await env.AI.run("@cf/meta/llama-3.2-11b-vision-instruct",{
+  image:[...bytes],
+  prompt:"Read this customer image for a Tamil Nadu spices and garments shop. Extract only purchase request items in one line each as Product Name | Weight grams | Quantity. Read Tamil or English, including handwriting. Convert kg to grams. Do not guess missing values; mark unclear values UNCLEAR. Ignore unrelated text. If no order, output NO_ORDER."
+ });
+ const text=String(result?.description||result?.response||result?.text||"").trim();
+ if(!text||/NO_ORDER/i.test(text))throw new Error("படத்தில் தெளிவான பொருள் பட்டியல் கிடைக்கவில்லை");
+ return text;
+}
 async function runAutoReply(env, value, conversationId) {
   const selection=String(value.interactive?.list_reply?.id||value.interactive?.button_reply?.id||"").trim();
   const body=String(value.text?.body||value.interactive?.list_reply?.title||value.interactive?.button_reply?.title||"").trim();
@@ -623,13 +646,20 @@ async function handle(request,env) {
         received++;
         console.log("CRM inbound message",JSON.stringify({messageId:message.id||null,type:message.type||null,hasFrom:Boolean(message.from),inserted:saved.inserted,conversationId:saved.conversationId||null}));
         if(saved.inserted&&saved.conversationId){try{await notifyInbound(env,saved.conversationId,{...message,contacts:value.contacts})}catch(error){console.error("Inbound notification failed",String(error?.message||error))}}
-        if(saved.inserted&&(message.type==="text"||message.type==="interactive")){
-          try{await runAutoReply(env,{...message,contacts:value.contacts},saved.conversationId)}
-          catch(error){console.error("AI auto-reply failed",JSON.stringify({messageId:message.id,error:String(error?.message||error)}))}
+        if(saved.inserted&&(message.type==="text"||message.type==="interactive"||message.type==="image")){
+          try{
+            if(message.type==="image"){
+              const extracted=await extractWhatsAppImageText(env,message);
+              const caption=String(message.image?.caption||"").trim();
+              await runAutoReply(env,{...message,type:"text",text:{body:(caption?caption+"\\n":"")+extracted},contacts:value.contacts},saved.conversationId);
+            }else{
+              await runAutoReply(env,{...message,contacts:value.contacts},saved.conversationId);
+            }
+          }catch(error){console.error("AI auto-reply failed",JSON.stringify({messageId:message.id,error:String(error?.message||error)}));}
         }else if(!saved.inserted){
           console.log("AIR skipped: duplicate or unpersisted inbound message.",JSON.stringify({messageId:message.id||null}));
         }else{
-          console.log("AIR skipped: supported auto-reply currently handles text messages only.",JSON.stringify({messageId:message.id||null,type:message.type||null}));
+          console.log("AIR skipped: unsupported inbound message type.",JSON.stringify({messageId:message.id||null,type:message.type||null}));
         }
       }
       for(const status of value.statuses||[]){
