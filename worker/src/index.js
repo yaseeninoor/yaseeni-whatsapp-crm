@@ -357,6 +357,7 @@ async function handle(request,env) {
     let mismatch=0;for(let i=0;i<signature.length;i++)mismatch|=signature.charCodeAt(i)^expected.charCodeAt(i);
     if(mismatch)return new Response("Invalid signature",{status:401});
     let event;try{event=JSON.parse(raw)}catch{return new Response("Invalid JSON",{status:400})}
+    await ensureCrmFeatures(env);
     const name=String(event.event||""),entity=event.payload?.payment_link?.entity||{},ref=String(entity.reference_id||"");
     const status={"payment_link.paid":"paid","payment_link.partially_paid":"partially_paid","payment_link.expired":"expired","payment_link.cancelled":"cancelled"}[name];
     if(ref&&status)await env.DB.prepare("UPDATE crm_payments SET status=?,razorpay_payload=?,updated_at=datetime('now') WHERE reference_id=?").bind(status,raw,ref).run();
