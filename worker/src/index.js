@@ -271,6 +271,33 @@ async function handleAwniyyaBooking(env, value, conversationId, body) {
   await sendWhatsAppText(env,value.from,ask[state.step],conversationId,"AIR");
   return {handled:true};
 }
+async function sendFmsList(env,to,conversationId,body,rows,button="Choose"){
+ const graph="https://graph.facebook.com/"+encodeURIComponent(env.META_GRAPH_VERSION)+"/"+encodeURIComponent(env.META_PHONE_NUMBER_ID)+"/messages";
+ const interactive={type:"list",header:{type:"text",text:"FM STORE by Anu Noor"},body:{text:body.slice(0,1024)},footer:{text:"FMStore · Secure Razorpay payment"},action:{button:button.slice(0,20),sections:[{title:"FMStore",rows:rows.slice(0,10).map(r=>({id:String(r.id).slice(0,200),title:String(r.title).slice(0,24),description:String(r.description||"").slice(0,72)}))}]}};
+ const res=await fetch(graph,{method:"POST",headers:{authorization:"Bearer "+env.META_ACCESS_TOKEN,"content-type":"application/json"},body:JSON.stringify({messaging_product:"whatsapp",recipient_type:"individual",to,type:"interactive",interactive})});
+ const data=await res.json().catch(()=>({}));if(!res.ok)throw new Error(data.error?.message||"FMStore list send failed");
+ if(conversationId){await env.DB.prepare("INSERT INTO messages(id,conversation_id,wa_message_id,direction,message_type,body,status,raw_json) VALUES(?,?,?,'outbound','interactive',?,'sent',?)").bind(id("msg"),conversationId,data.messages?.[0]?.id||null,"FMStore product selection list",JSON.stringify(data)).run();await env.DB.prepare("UPDATE conversations SET last_message_at=datetime('now'),updated_at=datetime('now'),status='open' WHERE id=?").bind(conversationId).run()}
+}
+async function saveFmsSession(env,conversationId,state){await env.DB.prepare("INSERT OR REPLACE INTO fms_whatsapp_sessions(conversation_id,state_json,updated_at) VALUES(?,?,datetime('now'))").bind(conversationId,JSON.stringify(state)).run()}
+async function sendFmsProducts(env,value,conversationId,state){
+ const {results}=await env.DB.prepare("SELECT id,name,sku,description,price_paise,stock_qty FROM fms_products WHERE division=? AND is_active=1 ORDER BY name LIMIT 7 OFFSET ?").bind(state.division,state.page*7).all();
+ const rows=(results||[]).map(p=>({id:"fms_product_"+p.id,title:p.name,description:"₹"+(p.price_paise/100).toFixed(2)+" · "+(p.stock_qty>0?"Stock "+p.stock_qty:"Ask availability")}));
+ const more=await env.DB.prepare("SELECT COUNT(*) AS n FROM fms_products WHERE division=? AND is_active=1").bind(state.division).first();
+ if((state.page+1)*7<Number(more?.n||0))rows.push({id:"fms_next_page",title:"Next products →",description:"See more products"});
+ rows.push({id:"fms_view_cart",title:"View my cart",description:"Review selected products"});
+ rows.push({id:"fms_checkout",title:"Checkout",description:"Enter details and pay securely"});
+ if(!rows.length)return sendWhatsAppText(env,value.from,"இந்தப் பிரிவில் தற்போது பொருட்கள் இல்லை. FMStore குழுவைத் தொடர்புகொள்ளுங்கள்.",conversationId,"FMStore");
+ await saveFmsSession(env,conversationId,state);
+ await sendFmsList(env,value.from,conversationId,(state.division==="masala"?"🌶️ Masala & Spices":"👗 Garments")+" catalogue · ஒரு பொருளைத் தேர்வு செய்யுங்கள்",rows,"View products");
+}
+async function sendFmsCart(env,value,conversationId,state){
+ const lines=[];
+ for(const item of state.cart||[]){const p=await env.DB.prepare("SELECT name,price_paise FROM fms_products WHERE id=?").bind(item.productId).first();if(p)lines.push({id:item.productId,name:p.name,qty:item.quantity,price:p.price_paise})}
+ const total=lines.reduce((s,x)=>s+x.price*x.qty,0);
+ const summary=lines.length?lines.map(x=>x.name+" × "+x.qty+" = ₹"+(x.price*x.qty/100).toFixed(2)).join("\n")+"\n\nTotal: ₹"+(total/100).toFixed(2):"Your cart is empty.";
+ await saveFmsSession(env,conversationId,state);
+ await sendFmsList(env,value.from,conversationId,summary,[{id:"fms_add_more",title:"Add more products",description:"Continue shopping"},{id:"fms_checkout",title:"Checkout",description:"Continue to customer details and payment"},{id:"fms_clear_cart",title:"Clear cart",description:"Remove all selected products"}],"Cart options");
+}
 async function runAutoReply(env, value, conversationId) {
   const selection=String(value.interactive?.list_reply?.id||value.interactive?.button_reply?.id||"").trim();
   const body=String(value.text?.body||value.interactive?.list_reply?.title||value.interactive?.button_reply?.title||"").trim();
@@ -278,11 +305,48 @@ async function runAutoReply(env, value, conversationId) {
   await ensureAiTables(env);
   const settings=await env.DB.prepare("SELECT enabled,system_prompt FROM fms_ai_agent_settings WHERE id=1").first();
   if(!settings?.enabled){console.log("FMStore skipped: auto-reply is disabled in FMStore settings.");return;}
+  const sessionRow=await env.DB.prepare("SELECT state_json FROM fms_whatsapp_sessions WHERE conversation_id=?").bind(conversationId).first();
+  let shopState={step:"",division:"masala",page:0,cart:[]};
+  try{if(sessionRow?.state_json)shopState={...shopState,...JSON.parse(sessionRow.state_json)}}catch{}
   if(selection==="fms_menu_masala"||selection==="fms_menu_garments"){
-    const category=selection==="fms_menu_masala"?"masala":"garments";
-    await env.DB.prepare("INSERT INTO fms_whatsapp_enquiries(id,conversation_id,customer_phone,category,message) VALUES(?,?,?,?,?)").bind(id("fqe"),conversationId,String(value.from||""),category,"Customer opened "+category+" catalogue").run();
-    await sendWhatsAppText(env,value.from,category==="masala"?"🌶️ FMStore Masala & Spices catalogue:\nhttps://wa.yaseenis.com/?category=masala\n\nஎந்தப் பொருள் வேண்டும் என்று தெரிவியுங்கள்.":"👗 FMStore Garments catalogue:\nhttps://wa.yaseenis.com/?category=garments\n\nஉங்களுக்கு தேவையான உடை, size மற்றும் colour தெரிவியுங்கள்.",conversationId,"FMStore");
+    shopState={step:"catalog",division:selection==="fms_menu_masala"?"masala":"garments",page:0,cart:[]};
+    await sendFmsProducts(env,value,conversationId,shopState);return;
+  }
+  if(selection==="fms_next_page"){shopState.page=(shopState.page||0)+1;await sendFmsProducts(env,value,conversationId,shopState);return;}
+  if(selection==="fms_add_more"){shopState.step="catalog";shopState.page=0;await sendFmsProducts(env,value,conversationId,shopState);return;}
+  if(selection==="fms_view_cart"){await sendFmsCart(env,value,conversationId,shopState);return;}
+  if(selection==="fms_clear_cart"){shopState.cart=[];await sendFmsCart(env,value,conversationId,shopState);return;}
+  if(selection==="fms_checkout"||shopState.step==="customer_name"){
+    if(!selection&&body){
+      shopState.customerName=body.slice(0,100);shopState.step="customer_address";await saveFmsSession(env,conversationId,shopState);
+      await sendWhatsAppText(env,value.from,"உங்கள் முழு Delivery Address மற்றும் PIN code அனுப்புங்கள்.",conversationId,"FMStore");return;
+    }
+    if(!(shopState.cart||[]).length){await sendWhatsAppText(env,value.from,"உங்கள் Cart காலியாக உள்ளது. முதலில் பொருட்களைத் தேர்வு செய்யுங்கள்.",conversationId,"FMStore");await sendFmsProducts(env,value,conversationId,{step:"catalog",division:shopState.division||"masala",page:0,cart:[]});return;}
+    shopState.step="customer_name";await saveFmsSession(env,conversationId,shopState);
+    await sendWhatsAppText(env,value.from,"உங்கள் பெயரை அனுப்புங்கள். அதன் பிறகு Delivery Address கேட்கப்படும்; பின்னர் Razorpay பாதுகாப்பான Payment Link அனுப்பப்படும்.",conversationId,"FMStore");return;
+  }
+  if(shopState.step==="customer_address"&&!selection&&body){
+    shopState.customerAddress=body.slice(0,500);shopState.step="creating_order";await saveFmsSession(env,conversationId,shopState);
+    try{
+      const checkout=await createFmsWhatsAppCheckout(env,{customerName:shopState.customerName,customerPhone:value.from,address:shopState.customerAddress,division:shopState.division,items:shopState.cart});
+      await env.DB.prepare("DELETE FROM fms_whatsapp_sessions WHERE conversation_id=?").bind(conversationId).run();
+      await sendWhatsAppText(env,value.from,"✅ FMStore Order உருவாக்கப்பட்டது!\nReference: "+checkout.reference+"\nமொத்தம்: ₹"+(checkout.amount/100).toFixed(2)+"\n\nபாதுகாப்பாக பணம் செலுத்த கீழே உள்ள Razorpay Link-ஐத் திறக்கவும்:\n"+checkout.paymentUrl+"\n\nPayment உறுதியானதும் WhatsApp-ல் confirmation மற்றும் PDF invoice அனுப்பப்படும்.",conversationId,"FMStore");
+    }catch(e){console.error("FMStore WhatsApp checkout failed",String(e?.message||e));shopState.step="customer_address";await saveFmsSession(env,conversationId,shopState);await sendWhatsAppText(env,value.from,"Order உருவாக்க முடியவில்லை: "+String(e?.message||"தற்காலிக பிழை")+". தயவுசெய்து மீண்டும் முயற்சிக்கவும்.",conversationId,"FMStore");}
     return;
+  }
+  if(selection.startsWith("fms_product_")){
+    const productId=selection.slice("fms_product_".length);
+    const product=await env.DB.prepare("SELECT id,name,price_paise,stock_qty FROM fms_products WHERE id=? AND division=? AND is_active=1").bind(productId,shopState.division).first();
+    if(!product){await sendWhatsAppText(env,value.from,"இந்தப் பொருள் கிடைக்கவில்லை. மீண்டும் பட்டியலைத் திறக்கவும்: MENU",conversationId,"FMStore");return;}
+    shopState.step="quantity";shopState.selectedProductId=product.id;await saveFmsSession(env,conversationId,shopState);
+    await sendWhatsAppText(env,value.from,"தேர்வு: "+product.name+"\nவிலை: ₹"+(product.price_paise/100).toFixed(2)+"\nஎத்தனை வேண்டும்? Quantity எண்ணிக்கையை மட்டும் அனுப்புங்கள்.",conversationId,"FMStore");return;
+  }
+  if(shopState.step==="quantity"&&!selection&&body){
+    const qty=Number(body.match(/^\s*(\d{1,3})\s*$/)?.[1]||0);
+    if(!Number.isInteger(qty)||qty<1||qty>100){await sendWhatsAppText(env,value.from,"சரியான Quantity (1 முதல் 100 வரை) அனுப்புங்கள்.",conversationId,"FMStore");return;}
+    const existing=(shopState.cart||[]).find(x=>x.productId===shopState.selectedProductId);
+    if(existing)existing.quantity+=qty;else shopState.cart=[...(shopState.cart||[]),{productId:shopState.selectedProductId,quantity:qty}];
+    shopState.step="cart";delete shopState.selectedProductId;await sendFmsCart(env,value,conversationId,shopState);return;
   }
   if(selection==="fms_menu_orders"){
     await sendWhatsAppText(env,value.from,"உங்கள் FMStore Order Reference Number-ஐ அனுப்புங்கள். Order மற்றும் payment நிலையைச் சரிபார்க்க உதவுகிறோம்.",conversationId,"FMStore");
@@ -294,6 +358,7 @@ async function runAutoReply(env, value, conversationId) {
     return;
   }
   if(/^(hi|hello|hey|menu|start|வணக்கம்|ஹலோ|மெனு)$/i.test(body)){
+    await env.DB.prepare("DELETE FROM fms_whatsapp_sessions WHERE conversation_id=?").bind(conversationId).run();
     await sendWhatsAppMenu(env,value.from,conversationId);
     return;
   }

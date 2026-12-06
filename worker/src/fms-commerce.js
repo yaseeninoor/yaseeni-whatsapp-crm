@@ -88,6 +88,27 @@ async function sendInvoiceWhatsApp(env,order,pdf){
  const sent=await fetch("https://graph.facebook.com/"+version+"/"+numberId+"/messages",{method:"POST",headers:{"Authorization":"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify({messaging_product:"whatsapp",to:order.customer_phone.replace(/\D/g,""),type:"document",document:{id:media.id,filename:"FMStore-Invoice-"+order.reference+".pdf",caption:"Your FMStore invoice. Reference: "+order.reference}})});
  const data=await sent.json().catch(()=>({}));if(!sent.ok)throw new Error(data.error?.message||"Invoice WhatsApp delivery failed");return data;
 }
+export async function createFmsWhatsAppCheckout(env,data){
+ await init(env);
+ const name=safeText(data.customerName,100),phone=safeText(data.customerPhone,30),address=safeText(data.address,500),division=safeText(data.division,20).toLowerCase();
+ if(!name||!/^[0-9]{8,15}$/.test(String(phone).replace(/\D/g,""))||!address||!["masala","garments"].includes(division)||!Array.isArray(data.items)||!data.items.length||data.items.length>20)throw new Error("பெயர், தொலைபேசி, முகவரி மற்றும் பொருட்களைச் சரிபார்க்கவும்");
+ let total=0,items=[];
+ for(const line of data.items){
+  const p=await env.DB.prepare("SELECT id,division,name,sku,unit,price_paise,stock_qty FROM fms_products WHERE id=? AND is_active=1").bind(String(line.productId||"")).first();
+  const qty=Math.floor(Number(line.quantity));
+  if(!p||p.division!==division||!Number.isInteger(qty)||qty<1||qty>100)throw new Error("Cart-ல் தவறான பொருள் அல்லது quantity உள்ளது");
+  if(Number(p.stock_qty)>0&&qty>Number(p.stock_qty))throw new Error(p.name+"-க்கு போதுமான stock இல்லை");
+  total+=Number(p.price_paise)*qty;items.push({...p,quantity:qty,lineTotal:Number(p.price_paise)*qty});
+ }
+ const orderId=uid("ord"),reference=refNo();
+ await env.DB.prepare("INSERT INTO fms_orders(id,reference,customer_name,customer_phone,customer_address,division,subtotal_paise,total_paise,invoice_number,source) VALUES(?,?,?,?,?,?,?,?,?,'whatsapp')").bind(orderId,reference,name,String(phone).replace(/\D/g,""),address,division,total,total,reference).run();
+ for(const item of items)await env.DB.prepare("INSERT INTO fms_order_items(id,order_id,product_id,product_name,sku,unit,quantity,unit_price_paise,line_total_paise) VALUES(?,?,?,?,?,?,?,?,?)").bind(uid("itm"),orderId,item.id,item.name,item.sku,item.unit,item.quantity,item.price_paise,item.lineTotal).run();
+ try{
+  const link=await razorpay("/payment_links",env,{amount:total,currency:"INR",accept_partial:false,reference_id:reference,description:"FMStore order "+reference,customer:{name,contact:String(phone).replace(/\D/g,"")},notify:{sms:false,email:false},reminder_enable:false,notes:{fms_order_id:orderId,fms_reference:reference}});
+  await env.DB.prepare("UPDATE fms_orders SET razorpay_order_id=?,updated_at=datetime('now') WHERE id=?").bind(link.id,orderId).run();
+  return {orderId,reference,amount:total,paymentUrl:link.short_url,paymentLinkId:link.id};
+ }catch(e){await env.DB.prepare("UPDATE fms_orders SET status='payment_link_failed' WHERE id=?").bind(orderId).run();throw e}
+}
 export async function handleFmsCommerce(request,env,path,session){
  if(!path.startsWith("/api/fms/"))return null;
  await init(env);
@@ -145,8 +166,9 @@ export async function handleFmsCommerce(request,env,path,session){
   const expected=await hmacHex(env.RAZORPAY_WEBHOOK_SECRET,raw);
   if(signature.length!==expected.length||![...signature].every((c,i)=>c===expected[i]))return json({error:"Invalid webhook signature"},401);
   const event=JSON.parse(raw),payment=event.payload?.payment?.entity,reference=payment?.notes?.fms_reference||payment?.order_id;
-  if(payment&&["payment.captured","order.paid"].includes(event.event)){
-   const order=await getOrder(env,reference);
+  if(payment&&["payment.captured","order.paid","payment_link.paid"].includes(event.event)){
+   const link=event.payload?.payment_link?.entity;
+   const order=await getOrder(env,link?.reference_id||link?.notes?.fms_reference||payment?.notes?.fms_reference||payment?.order_id);
    if(order){await env.DB.prepare("UPDATE fms_orders SET payment_status='paid',status='confirmed',razorpay_payment_id=?,updated_at=datetime('now') WHERE id=?").bind(payment.id,order.id).run();await env.DB.prepare("INSERT INTO fms_payment_events(id,order_id,event_type,payment_id,payload_json) VALUES(?,?,?,?,?)").bind(uid("pay"),order.id,event.event,payment.id,raw.slice(0,10000)).run();try{const paidOrder=await getOrder(env,order.id);const {lines}=await invoiceLines(env,paidOrder);await sendInvoiceWhatsApp(env,paidOrder,makePdf(lines));}catch(e){console.warn("Webhook invoice delivery failed",e.message)}}
   }
   return json({received:true});
