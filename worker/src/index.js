@@ -338,17 +338,26 @@ async function runAutoReply(env, value, conversationId) {
   }
   if(selection.startsWith("fms_product_")){
     const productId=selection.slice("fms_product_".length);
-    const product=await env.DB.prepare("SELECT id,name,price_paise,stock_qty FROM fms_products WHERE id=? AND division=? AND is_active=1").bind(productId,shopState.division).first();
+    const product=await env.DB.prepare("SELECT id,name,price_paise,base_weight_grams,price_ready,stock_qty FROM fms_products WHERE id=? AND division=? AND is_active=1").bind(productId,shopState.division).first();
     if(!product){await sendWhatsAppText(env,value.from,"இந்தப் பொருள் கிடைக்கவில்லை. மீண்டும் பட்டியலைத் திறக்கவும்: MENU",conversationId,"FMStore");return;}
-    shopState.step="quantity";shopState.selectedProductId=product.id;await saveFmsSession(env,conversationId,shopState);
-    await sendWhatsAppText(env,value.from,"தேர்வு: "+product.name+"\nவிலை: ₹"+(product.price_paise/100).toFixed(2)+"\nஎத்தனை வேண்டும்? Quantity எண்ணிக்கையை மட்டும் அனுப்புங்கள்.",conversationId,"FMStore");return;
+    if(!Number(product.price_ready)){await sendWhatsAppText(env,value.from,product.name+" விலை இன்னும் update செய்யப்படவில்லை. விலை உறுதி செய்யப்பட்டதும் ஆர்டர் செய்யலாம்.",conversationId,"FMStore");return;}
+    shopState.step="weight";shopState.selectedProductId=product.id;await saveFmsSession(env,conversationId,shopState);
+    await sendWhatsAppText(env,value.from,"தேர்வு: "+product.name+"\nஅடிப்படை விலை: ₹"+(product.price_paise/100).toFixed(2)+" / "+product.base_weight_grams+" g\nஎந்த எடை வேண்டும்? 100 g, 200 g, 250 g, 500 g அல்லது 1 kg என்று அனுப்புங்கள்.",conversationId,"FMStore");return;
+  }
+  if(shopState.step==="weight"&&!selection&&body){
+    const kg=body.toLowerCase().match(/(\d+(?:\.\d+)?)\s*(?:kg|கிலோ)/);
+    const number=Number((body.match(/\d+(?:\.\d+)?/)||[])[0]||0);
+    const grams=kg?Number(kg[1])*1000:number;
+    if(!Number.isFinite(grams)||grams<50||grams>5000){await sendWhatsAppText(env,value.from,"சரியான எடையை அனுப்புங்கள். உதாரணம்: 200 g அல்லது 1 kg.",conversationId,"FMStore");return;}
+    shopState.selectedWeightGrams=Math.round(grams);shopState.step="quantity";await saveFmsSession(env,conversationId,shopState);
+    await sendWhatsAppText(env,value.from,"எடை: "+shopState.selectedWeightGrams+" g. எத்தனை பாக்கெட் வேண்டும்? எண்ணிக்கையை அனுப்புங்கள்.",conversationId,"FMStore");return;
   }
   if(shopState.step==="quantity"&&!selection&&body){
     const qty=Number(body.match(/^\s*(\d{1,3})\s*$/)?.[1]||0);
     if(!Number.isInteger(qty)||qty<1||qty>100){await sendWhatsAppText(env,value.from,"சரியான Quantity (1 முதல் 100 வரை) அனுப்புங்கள்.",conversationId,"FMStore");return;}
-    const existing=(shopState.cart||[]).find(x=>x.productId===shopState.selectedProductId);
-    if(existing)existing.quantity+=qty;else shopState.cart=[...(shopState.cart||[]),{productId:shopState.selectedProductId,quantity:qty}];
-    shopState.step="cart";delete shopState.selectedProductId;await sendFmsCart(env,value,conversationId,shopState);return;
+    const existing=(shopState.cart||[]).find(x=>x.productId===shopState.selectedProductId&&x.weightGrams===shopState.selectedWeightGrams);
+    if(existing)existing.quantity+=qty;else shopState.cart=[...(shopState.cart||[]),{productId:shopState.selectedProductId,weightGrams:shopState.selectedWeightGrams||500,quantity:qty}];
+    shopState.step="cart";delete shopState.selectedProductId;delete shopState.selectedWeightGrams;await sendFmsCart(env,value,conversationId,shopState);return;
   }
   if(selection==="fms_menu_orders"){
     await sendWhatsAppText(env,value.from,"உங்கள் FMStore Order Reference Number-ஐ அனுப்புங்கள். Order மற்றும் payment நிலையைச் சரிபார்க்க உதவுகிறோம்.",conversationId,"FMStore");
