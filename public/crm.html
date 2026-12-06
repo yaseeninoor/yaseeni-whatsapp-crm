@@ -296,6 +296,10 @@ html,body{background:#f3f6f4;color:#18251e}body{font-family:Inter,system-ui,-app
 @media(min-width:900px){#workspaceCard{padding:26px}.inbox-shell{grid-template-columns:minmax(320px,34%) 1fr;min-height:72vh}.chat-list{max-height:calc(72vh - 150px)}.chat-messages{max-height:none;min-height:440px}.stats .stat:hover{transform:translateY(-2px);box-shadow:0 10px 24px #173b2814;transition:.18s}}
 @media(max-width:700px){.wrap{padding:10px 9px calc(92px + env(safe-area-inset-bottom))}.card{border-radius:14px;padding:14px}.crm-section-head{align-items:flex-start;flex-direction:column;gap:8px}.crm-section-head h2{font-size:21px}.live-chip{font-size:11px}.crm-primary-nav{gap:7px;margin-right:-4px;padding-bottom:12px}.crm-nav-btn{padding:10px 12px;font-size:12px}.crm-nav-btn span{white-space:nowrap}#workspaceCard{padding:13px 10px}.inbox-shell{border-radius:12px}.admin-actions{gap:7px}.admin-actions button{min-height:42px}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.notification-bar{border-radius:12px}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;transition:none!important}}
+
+/* Store manager workspace components */
+.crm-primary-nav{display:flex;gap:8px;overflow-x:auto;padding:8px 0 16px;scrollbar-width:thin}.crm-nav-btn{flex:0 0 auto;border:1px solid var(--line);border-radius:12px;padding:11px 15px;background:#f0f6f1;color:#345344;font-weight:750}.crm-nav-btn.active{background:#176b4d;color:white;border-color:#176b4d}.crm-section-head{display:flex;align-items:center;justify-content:space-between;gap:14px;margin-bottom:16px}.crm-section-head h2{font-size:24px;margin:5px 0}.eyebrow{font-size:10px;letter-spacing:.16em;font-weight:850;color:#176b4d}.crm-panel .admin{background:#fff;border:1px solid #e3eae5;border-radius:14px;padding:14px;margin:9px 0;color:#172b22}.crm-panel .admin p{margin:5px 0}.crm-panel .admin-actions{align-items:center}.crm-panel input,.crm-panel select,.crm-panel textarea{max-width:100%;min-width:0;padding:10px;border:1px solid #dce6df;border-radius:9px;background:#f8faf8;color:#18251e}.crm-panel .stats{margin:10px 0 18px}.crm-panel .stat{background:#f8fbf9;border:1px solid #e3eae5;border-radius:14px}.crm-panel .stat strong{color:#176b4d}.crm-panel .tabs{display:flex;gap:7px;flex-wrap:wrap;margin:12px 0}.crm-panel .tabs .tab{background:#f0f6f1;color:#345344;border:1px solid #e0e9e2}.crm-panel .tabs .tab:focus,.crm-panel .tabs .tab:hover{background:#176b4d;color:white}
+@media(max-width:700px){.crm-section-head{align-items:flex-start}.crm-section-head h2{font-size:21px}.crm-panel .admin{grid-template-columns:1fr}.crm-panel .admin-actions{justify-content:flex-start}.crm-panel .formgrid{grid-template-columns:1fr}.crm-panel .stats{grid-template-columns:repeat(2,minmax(0,1fr))}.crm-panel .admin-actions select{width:100%}}
 </style></head><body>
 <section class="card auth" id="auth">
 <div class="login-brand"><div class="logo">Y</div><div><span class="login-kicker">PRIVATE TEAM WORKSPACE</span><h1>Yaseeni CRM</h1></div></div><p class="muted login-intro">Your conversations, contacts and bookings — all in one secure place.</p>
@@ -488,44 +492,85 @@ $("aiToggle").onclick=async()=>{try{const enabled=$("aiToggle").dataset.enabled!
 $("teachAi").onclick=async()=>{const title=$("knowledgeTitle").value.trim(),content=$("knowledgeContent").value.trim();if(!title||!content){showError("aiError","Enter both a topic and training information.");return}const b=$("teachAi");b.disabled=true;try{await api("/api/ai/knowledge",{title,content});$("knowledgeTitle").value="";$("knowledgeContent").value="";showError("aiError","Training information saved.");await loadAiAgent()}catch(e){showError("aiError",e.message)}finally{b.disabled=false}};
 async function loadFmsStore(){
  const host=$("workspace");host.replaceChildren();
- const header=el("div","top"),title=el("h2","","FM ANU NOOR · Invoice & Order Register"),refreshBtn=el("button","secondary small","Refresh");
- refreshBtn.type="button";refreshBtn.onclick=()=>loadFmsStore();header.append(title,refreshBtn);host.append(header);
- host.append(el("p","muted","Permanent FMStore invoice register. All WhatsApp and website orders are saved in the connected Cloudflare D1 database. Records are not deleted from this screen."));
- const tools=el("div","admin-actions"),search=el("input",""),payment=el("select","");
- search.placeholder="Search invoice / reference / customer / WhatsApp";
- [["","All payment statuses"],["paid","Paid"],["unpaid","Unpaid"],["pending","Pending"]].forEach(([v,l])=>{const o=document.createElement("option");o.value=v;o.textContent=l;payment.append(o)});
- const find=el("button","","Search"),exportBtn=el("button","secondary","Export CSV");tools.append(search,payment,find,exportBtn);host.append(tools);
- const stats=el("div","stats"),results=el("div","crm-panel");host.append(stats,results);
- let rows=[];
+ const heading=el("div","crm-section-head"),copy=el("div");
+ copy.append(el("span","eyebrow","FM ANU NOOR · STORE OPERATIONS"),el("h2","","Commerce Control Centre"),el("p","muted","Manage your catalogue, inventory, orders, invoices and customer payments from one workspace."));
+ const refresh=el("button","secondary small","↻ Refresh");refresh.type="button";refresh.onclick=()=>loadFmsStore();heading.append(copy,refresh);host.append(heading);
+ const tabs=el("div","crm-primary-nav");
+ const sections=[["overview","▦","Overview"],["products","◈","Product catalogue"],["orders","▤","Orders & invoices"],["inventory","▣","Inventory"]];
+ let active="overview",products=[],orders=[];
+ const body=el("div","crm-panel");body.style.borderTop="0";body.style.padding="0";host.append(tabs,body);
+ const button=(label,cls="secondary small")=>{const b=el("button",cls,label);b.type="button";return b};
+ const money=p=>"₹"+(Number(p||0)/100).toFixed(2);
  const csvCell=v=>'"'+String(v??"").replace(/"/g,'""')+'"';
- async function load(){
-  results.replaceChildren(el("p","muted","Loading saved invoices…"));
-  try{
-   const params=new URLSearchParams({search:search.value.trim(),limit:"500",offset:"0"});
-   if(payment.value)params.set("payment",payment.value);
-   const [od,pd]=await Promise.all([api("/api/fms/orders?"+params.toString()),api("/api/fms/products")]);
-   rows=od.orders||[];const products=pd.products||[];stats.replaceChildren();
-   [["Products",products.length],["All invoices",od.total??rows.length],["Paid",rows.filter(x=>x.payment_status==="paid").length],["Unpaid / pending",rows.filter(x=>x.payment_status!=="paid").length]].forEach(([k,v])=>{const c=el("div","stat");c.append(el("small","",k),el("strong","",String(v)));stats.append(c)});
-   results.replaceChildren(el("h3","","Saved invoices ("+rows.length+" shown of "+(od.total??rows.length)+")"));
-   if(!rows.length)results.append(el("p","muted","No matching invoices found. New WhatsApp and website orders will appear here automatically."));
-   rows.forEach(o=>{
-    const card=el("div","admin"),top=el("div","top");
-    top.append(el("strong","",o.invoice_number||o.reference),el("span","pill",(o.payment_status||"unpaid").toUpperCase()));
-    card.append(top,el("p","","Order Ref: "+o.reference),el("p","","Customer: "+o.customer_name+" · WhatsApp: "+o.customer_phone),el("p","muted","Date: "+o.created_at+" · "+String(o.division||"").toUpperCase()+" · Gross total: ₹"+(Number(o.total_paise||0)/100).toFixed(2)),el("p","muted","Order status: "+o.status+" · Source: "+(o.source||"WhatsApp / website")));
-    const detail=el("div","crm-panel");detail.hidden=true;card.append(detail);
-    const actions=el("div","admin-actions"),view=el("button","secondary small","Items & payment details"),invoice=el("a","secondary small","Download PDF"),send=el("button","secondary small","Send PDF on WhatsApp");
-    view.type="button";view.onclick=async()=>{detail.hidden=!detail.hidden;if(detail.dataset.loaded==="1")return;detail.replaceChildren(el("p","muted","Loading order details…"));try{const d=await api("/api/fms/orders/"+encodeURIComponent(o.id));detail.replaceChildren(el("h4","","Purchased items"));(d.items||[]).forEach(it=>detail.append(el("p","",it.product_name+" · "+it.weight_grams+" g × "+it.quantity+" · ₹"+(Number(it.line_total_paise||0)/100).toFixed(2))));detail.append(el("hr"),el("p","","Subtotal: ₹"+(Number(o.subtotal_paise||0)/100).toFixed(2)),el("p","","Payment: "+String(o.payment_status||"unpaid").toUpperCase()),el("p","","Razorpay payment ID: "+(o.razorpay_payment_id||"Not received")),el("p","","Delivery address: "+(o.customer_address||"Not entered")));detail.dataset.loaded="1"}catch(e){detail.replaceChildren(el("p","error",e.message))}};
-    invoice.href="/api/fms/orders/"+encodeURIComponent(o.id)+"/invoice";invoice.target="_blank";invoice.rel="noopener";
-    send.type="button";send.onclick=async()=>{send.disabled=true;try{await api("/api/fms/orders/"+encodeURIComponent(o.id)+"/send-invoice",{},"POST");alert("PDF invoice sent to customer WhatsApp.")}catch(e){alert(e.message)}finally{send.disabled=false}};
-    actions.append(view,invoice,send);card.append(actions);results.append(card);
-   });
-   results.append(el("h3","","Product catalogue"));
-   products.forEach(p=>results.append(el("p","muted",p.name+" · "+p.sku+" · ₹"+(Number(p.price_paise||0)/100).toFixed(2)+" · "+(Number(p.price_ready)?"Price active":"Price pending"))));
-  }catch(e){results.replaceChildren(el("p","error",e.message))}
+ function setTab(name){active=name;tabs.replaceChildren();sections.forEach(([id,ic,label])=>{const b=button(ic+" "+label,"crm-nav-btn"+(id===name?" active":""));b.onclick=()=>setTab(id);tabs.append(b)});renderTab()}
+ async function fetchData(){const [p,o]=await Promise.all([api("/api/fms/products"),api("/api/fms/orders?limit=500&offset=0")]);products=p.products||[];orders=o.orders||[]}
+ function metric(label,value,note){const box=el("div","stat");box.append(el("small","",label),el("strong","",String(value)),el("span","muted",note||""));return box}
+ function renderOverview(){
+  const grid=el("div","stats");
+  const paid=orders.filter(o=>o.payment_status==="paid"),pending=orders.filter(o=>o.payment_status!=="paid"),revenue=paid.reduce((n,o)=>n+Number(o.total_paise||0),0);
+  grid.append(metric("Catalogue items",products.length,"Active and inactive products"),metric("Total orders",orders.length,"WhatsApp and website orders"),metric("Paid revenue",money(revenue),"Captured payments only"),metric("Awaiting payment",pending.length,"Unpaid or pending orders"));
+  body.append(grid);
+  const split=el("div","formgrid");split.style.marginTop="18px";
+  const quick=el("section","admin");quick.append(el("h3","","Quick actions"));[["Add a product","products"],["Review new orders","orders"],["Update stock","inventory"]].forEach(([label,tab])=>{const b=button(label);b.onclick=()=>setTab(tab);quick.append(b)});
+  const recent=el("section","admin");recent.append(el("h3","","Recent orders"));orders.slice(0,6).forEach(o=>{const row=el("div","top");row.append(el("strong","",o.invoice_number||o.reference),el("span","pill",String(o.payment_status||"unpaid").toUpperCase()));recent.append(row,el("p","muted",o.customer_name+" · "+money(o.total_paise)+" · "+o.created_at))});if(!orders.length)recent.append(el("p","muted","No orders yet."));
+  split.append(quick,recent);body.append(split);
+  body.append(el("p","notice","Tax configuration: confirm your GST registration type, applicable product tax rates and HSN codes with your accountant before enabling tax collection. This dashboard does not invent a GST rate."));
  }
- find.onclick=load;search.addEventListener("keydown",e=>{if(e.key==="Enter")load()});payment.onchange=load;
- exportBtn.onclick=()=>{const header=["Invoice number","Order reference","Date","Customer","WhatsApp","Address","Division","Subtotal INR","Gross total INR","Order status","Payment status","Payment ID","Source"];const data=rows.map(o=>[o.invoice_number||o.reference,o.reference,o.created_at,o.customer_name,o.customer_phone,o.customer_address,o.division,(Number(o.subtotal_paise||0)/100).toFixed(2),(Number(o.total_paise||0)/100).toFixed(2),o.status,o.payment_status,o.razorpay_payment_id,o.source]);const csv=[header,...data].map(r=>r.map(csvCell).join(",")).join("\r\n");const blob=new Blob(["\uFEFF"+csv],{type:"text/csv;charset=utf-8"}),url=URL.createObjectURL(blob),a=el("a","");a.href=url;a.download="FM-ANU-NOOR-Invoice-Register.csv";a.click();URL.revokeObjectURL(url)};
- await load();
+ function productForm(existing){
+  const form=el("section","admin");form.append(el("h3","",existing?"Edit product":"Add new catalogue item"));
+  const grid=el("div","formgrid");
+  const field=(label,type,value,placeholder)=>{const wrap=el("div","field"),l=el("label","",label),i=document.createElement(type==="textarea"?"textarea":"input");if(type!=="textarea")i.type=type;i.value=value??"";i.placeholder=placeholder||"";wrap.append(l,i);grid.append(wrap);return i};
+  const name=field("Product name","text",existing?.name,"e.g. Chicken Masala");
+  const sku=field("Unique SKU / product code","text",existing?.sku,"FMS-MAS-010");
+  const division=field("Category","select",existing?.division||"masala");
+  [["masala","Masala & Spices"],["garments","Garments"]].forEach(([v,l])=>{const o=document.createElement("option");o.value=v;o.textContent=l;division.append(o)});
+  const unit=field("Selling unit","select",existing?.unit||"g");[["g","By grams"],["piece","By piece"]].forEach(([v,l])=>{const o=document.createElement("option");o.value=v;o.textContent=l;unit.append(o)});
+  const price=field("Price in INR (base unit)","number",existing?Number(existing.price_paise||0)/100:"","e.g. 100");
+  const weight=field("Base weight in grams (masala)","number",existing?.base_weight_grams||500,"500");
+  const stock=field("Available stock quantity","number",existing?.stock_qty||0,"0");
+  const description=field("Description / sizes / colours","textarea",existing?.description||"","Product details, garment sizes, colours, ingredients…");
+  const readyWrap=el("label","field"),ready=document.createElement("input");ready.type="checkbox";ready.checked=existing?Number(existing.price_ready)===1:false;readyWrap.append(ready,document.createTextNode(" Price confirmed and available for checkout"));grid.append(readyWrap);
+  const activeWrap=el("label","field"),active=document.createElement("input");active.type="checkbox";active.checked=existing?Number(existing.is_active)===1:true;activeWrap.append(active,document.createTextNode(" Show this product in the customer catalogue"));grid.append(activeWrap);
+  form.append(grid);
+  const actions=el("div","admin-actions"),save=button(existing?"Save changes":"Add product",""),cancel=button("Cancel");actions.append(save,cancel);form.append(actions);
+  cancel.onclick=()=>{form.remove();};
+  save.onclick=async()=>{save.disabled=true;try{const data={name:name.value,sku:sku.value,division:division.value,unit:unit.value,price_rupees:price.value,base_weight_grams:weight.value,stock_qty:stock.value,description:description.value,price_ready:ready.checked,is_active:active.checked};await api(existing?"/api/fms/products/"+encodeURIComponent(existing.id):"/api/fms/products",data,existing?"PATCH":"POST");await fetchData();renderTab();}catch(e){alert(e.message)}finally{save.disabled=false}};
+  return form;
+ }
+ function renderProducts(){
+  const top=el("div","top");top.append(el("h3","","Product catalogue"));
+  const add=button("+ Add product","");add.onclick=()=>body.prepend(productForm(null));
+  const exp=button("Export CSV");exp.onclick=()=>{const rows=[["Name","SKU","Category","Unit","Price INR","Base grams","Stock","Price active","Visible","Description"],...products.map(p=>[p.name,p.sku,p.division,p.unit,(Number(p.price_paise||0)/100).toFixed(2),p.base_weight_grams,p.stock_qty,p.price_ready,p.is_active,p.description])];const blob=new Blob(["\uFEFF"+rows.map(r=>r.map(csvCell).join(",")).join("\r\n")],{type:"text/csv;charset=utf-8"});const u=URL.createObjectURL(blob),a=el("a","");a.href=u;a.download="FM-ANU-NOOR-Product-Catalogue.csv";a.click();URL.revokeObjectURL(u)};
+  const actions=el("div","admin-actions");actions.append(add,exp);top.append(actions);body.append(top);
+  const search=el("input","");search.placeholder="Search product name or SKU";search.style.margin="12px 0";body.append(search);
+  const filters=el("div","tabs"),all=button("All","tab"),masala=button("Masala & Spices","tab"),garments=button("Garments","tab");filters.append(all,masala,garments);body.append(filters);
+  const list=el("div","crm-panel");list.style.padding="0";body.append(list);let category="";
+  function draw(){list.replaceChildren();products.filter(p=>(!category||p.division===category)&&(!search.value||((p.name+" "+p.sku).toLowerCase().includes(search.value.toLowerCase())))).forEach(p=>{
+   const card=el("div","admin"),left=el("div","");left.append(el("strong","",p.name),el("p","muted",p.sku+" · "+p.division+" · "+(p.unit==="g"?"₹"+(Number(p.price_paise||0)/100)+" / "+p.base_weight_grams+" g":"₹"+(Number(p.price_paise||0)/100)+" / piece")),el("p","muted","Stock: "+p.stock_qty+" · Price: "+(Number(p.price_ready)?"Active":"Pending")+" · Visibility: "+(Number(p.is_active)?"Visible":"Hidden")));
+   const acts=el("div","admin-actions"),edit=button("Edit"),toggle=button(Number(p.is_active)?"Hide":"Show");edit.onclick=()=>body.prepend(productForm(p));toggle.onclick=async()=>{try{await api("/api/fms/products/"+encodeURIComponent(p.id),{is_active:!Number(p.is_active)},"PATCH");await fetchData();draw()}catch(e){alert(e.message)}};acts.append(edit,toggle);card.replaceChildren(left,acts);list.append(card);
+  });if(!list.children.length)list.append(el("p","muted","No products match this filter."))}
+  search.addEventListener("input",draw);[[all,""],[masala,"masala"],[garments,"garments"]].forEach(([b,v])=>b.onclick=()=>{category=v;draw()});draw();
+ }
+ function renderInventory(){
+  body.append(el("h3","","Inventory & stock control"),el("p","muted","Update stock quantities. Products with zero stock should be hidden or marked unavailable until replenished."));
+  const table=el("div","crm-panel");table.style.padding="0";
+  products.forEach(p=>{const row=el("div","admin"),name=el("div","");name.append(el("strong","",p.name),el("p","muted",p.sku+" · "+p.division));const form=el("div","admin-actions"),qty=document.createElement("input");qty.type="number";qty.min="0";qty.max="1000000";qty.value=p.stock_qty;qty.style.width="100px";const save=button("Save stock");save.onclick=async()=>{try{await api("/api/fms/products/"+encodeURIComponent(p.id),{stock_qty:qty.value},"PATCH");await fetchData();renderTab()}catch(e){alert(e.message)}};form.append(qty,save);row.replaceChildren(name,form);table.append(row)});body.append(table);
+ }
+ function renderOrders(){
+  const top=el("div","top");top.append(el("h3","","Orders & invoice register"));const exp=button("Export orders CSV");exp.onclick=()=>{const cols=["Invoice","Reference","Date","Customer","WhatsApp","Address","Category","Subtotal INR","Total INR","Order status","Payment","Payment ID"];const data=orders.map(o=>[o.invoice_number||o.reference,o.reference,o.created_at,o.customer_name,o.customer_phone,o.customer_address,o.division,(Number(o.subtotal_paise||0)/100).toFixed(2),(Number(o.total_paise||0)/100).toFixed(2),o.status,o.payment_status,o.razorpay_payment_id]);const blob=new Blob(["\uFEFF"+[cols,...data].map(r=>r.map(csvCell).join(",")).join("\r\n")],{type:"text/csv;charset=utf-8"});const u=URL.createObjectURL(blob),a=el("a","");a.href=u;a.download="FM-ANU-NOOR-Orders.csv";a.click();URL.revokeObjectURL(u)};top.append(exp);body.append(top);
+  const search=el("input","");search.placeholder="Search reference, invoice, customer or WhatsApp";const payment=el("select","");[["","All payments"],["paid","Paid"],["unpaid","Unpaid"],["pending","Pending"]].forEach(([v,l])=>{const o=document.createElement("option");o.value=v;o.textContent=l;payment.append(o)});const filters=el("div","admin-actions");filters.append(search,payment);body.append(filters);
+  const list=el("div","crm-panel");list.style.padding="0";body.append(list);
+  function draw(){list.replaceChildren();orders.filter(o=>(!payment.value||o.payment_status===payment.value)&&(!search.value||(String(o.reference+" "+o.invoice_number+" "+o.customer_name+" "+o.customer_phone).toLowerCase().includes(search.value.toLowerCase())))).forEach(o=>{
+   const card=el("div","admin"),left=el("div","");left.append(el("div","top"),el("strong","",o.invoice_number||o.reference),el("span","pill",String(o.payment_status||"unpaid").toUpperCase()),el("p","","Customer: "+o.customer_name+" · "+o.customer_phone),el("p","muted",o.created_at+" · "+o.division+" · "+money(o.total_paise)));
+   const actions=el("div","admin-actions"),status=document.createElement("select");[["new","New"],["confirmed","Confirmed"],["processing","Processing"],["shipped","Shipped"],["delivered","Delivered"],["cancelled","Cancelled"],["pending_payment","Pending payment"]].forEach(([v,l])=>{const opt=document.createElement("option");opt.value=v;opt.textContent=l;status.append(opt)});status.value=o.status;const save=button("Update status");save.onclick=async()=>{try{await api("/api/fms/orders/"+encodeURIComponent(o.id)+"/status",{status:status.value},"PATCH");await fetchData();renderTab()}catch(e){alert(e.message)}};
+   const pdf=el("a","secondary small","PDF invoice");pdf.href="/api/fms/orders/"+encodeURIComponent(o.id)+"/invoice";pdf.target="_blank";pdf.rel="noopener";const send=button("Send PDF WhatsApp");send.onclick=async()=>{try{await api("/api/fms/orders/"+encodeURIComponent(o.id)+"/send-invoice",{},"POST");alert("Invoice sent to customer WhatsApp.")}catch(e){alert(e.message)}};
+   const detail=button("View items");detail.onclick=async()=>{try{const d=await api("/api/fms/orders/"+encodeURIComponent(o.id));const lines=(d.items||[]).map(x=>x.product_name+" · "+x.weight_grams+"g × "+x.quantity+" · "+money(x.line_total_paise)).join("\n");alert("Reference: "+o.reference+"\n"+lines+"\nPayment: "+o.payment_status+"\nAddress: "+(o.customer_address||"Not entered"))}catch(e){alert(e.message)}};
+   actions.append(status,save,pdf,send,detail);card.replaceChildren(left,actions);list.append(card);
+  });if(!list.children.length)list.append(el("p","muted","No orders match your search."))}
+  search.addEventListener("input",draw);payment.addEventListener("change",draw);draw();
+ }
+ function renderTab(){body.replaceChildren();if(active==="overview")renderOverview();if(active==="products")renderProducts();if(active==="orders")renderOrders();if(active==="inventory")renderInventory()}
+ try{await fetchData();setTab("overview")}catch(e){body.append(el("p","error",e.message))}
 }
 async function loadAwniyyaEnquiries(){
  const host=$("workspace");host.replaceChildren();
