@@ -35,6 +35,8 @@ async function ensureCrmFeatures(env) {
     env.DB.prepare("CREATE TABLE IF NOT EXISTS crm_notifications (id TEXT PRIMARY KEY, title TEXT NOT NULL, body TEXT NOT NULL, sender_name TEXT, sender_phone TEXT, conversation_id TEXT, business TEXT NOT NULL DEFAULT 'WhatsApp', created_at TEXT NOT NULL DEFAULT (datetime('now')), read_at TEXT)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS push_subscriptions (id TEXT PRIMARY KEY, admin_username TEXT NOT NULL, endpoint TEXT NOT NULL UNIQUE, p256dh TEXT NOT NULL, auth TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')))"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS crm_payments (id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL, reference_id TEXT NOT NULL UNIQUE, payment_link_id TEXT UNIQUE, short_url TEXT, amount_paise INTEGER NOT NULL, currency TEXT NOT NULL DEFAULT 'INR', description TEXT, status TEXT NOT NULL DEFAULT 'created', customer_phone TEXT, razorpay_payload TEXT, created_by TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL DEFAULT (datetime('now')))"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS anunoor_products (id TEXT PRIMARY KEY, sku TEXT UNIQUE, name TEXT NOT NULL, category TEXT NOT NULL, brand TEXT, gender TEXT NOT NULL DEFAULT 'Unisex', size TEXT NOT NULL, color TEXT, quantity INTEGER NOT NULL DEFAULT 0, cost_paise INTEGER NOT NULL DEFAULT 0, price_paise INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL DEFAULT (datetime('now')))"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS anunoor_stock_movements (id TEXT PRIMARY KEY, product_id TEXT NOT NULL, movement_type TEXT NOT NULL, quantity INTEGER NOT NULL, note TEXT, created_by TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')))"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS crm_invoices (id TEXT PRIMARY KEY, invoice_number TEXT NOT NULL UNIQUE, conversation_id TEXT NOT NULL, customer_name TEXT NOT NULL, customer_phone TEXT, business_name TEXT NOT NULL, currency TEXT NOT NULL DEFAULT 'INR', subtotal_paise INTEGER NOT NULL, tax_paise INTEGER NOT NULL DEFAULT 0, total_paise INTEGER NOT NULL, invoice_json TEXT NOT NULL, pdf_base64 TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'issued', created_by TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')))"),
   ]);
 }
@@ -517,7 +519,7 @@ async function handle(request,env) {
       const tax=Math.round(subtotal*taxPercent/100),total=subtotal+tax;
       const customer=await env.DB.prepare("SELECT p.wa_id,p.phone,p.name FROM conversations c JOIN contacts p ON p.id=c.contact_id WHERE c.id=?").bind(conversationId).first();
       if(!customer?.wa_id)return json({error:"Conversation or WhatsApp recipient not found."},404);
-      const invoiceId=id("inv"),invoiceNumber="YS-"+new Date().toISOString().slice(0,10).replace(/-/g,"")+"-"+crypto.randomUUID().slice(0,6).toUpperCase();
+      const invoiceId=id("inv"),invoicePrefix=business.toUpperCase()==="ANUNOOR"?"ANU":"YS",invoiceNumber=invoicePrefix+"-"+new Date().toISOString().slice(0,10).replace(/-/g,"")+"-"+crypto.randomUUID().slice(0,6).toUpperCase();
       const customerName=String(data.customerName||customer.name||"Customer").trim().slice(0,100);
       const invoice={invoiceNumber,businessName:business,customerName,customerPhone:String(customer.phone||customer.wa_id),date:new Date().toISOString().slice(0,10),currency:"INR",items:normalized,subtotalPaise:subtotal,taxPercent,taxPaise:tax,totalPaise:total};
       const fmt=n=>"INR "+(n/100).toFixed(2);
