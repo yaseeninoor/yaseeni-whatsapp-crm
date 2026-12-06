@@ -154,7 +154,7 @@ export async function handleFmsCommerce(request,env,path,session){
  const url=new URL(request.url);
  if(path==="/api/fms/catalog"&&request.method==="GET"){
   const division=url.searchParams.get("division");
-  const {results}=await env.DB.prepare("SELECT id,division,name,sku,description,unit,price_paise,stock_qty FROM fms_products WHERE is_active=1 AND (? IS NULL OR division=?) ORDER BY division,name").bind(division,division).all();
+  const {results}=await env.DB.prepare("SELECT id,division,name,sku,description,unit,price_paise,base_weight_grams,price_ready,stock_qty FROM fms_products WHERE is_active=1 AND (? IS NULL OR division=?) ORDER BY division,name").bind(division,division).all();
   return json({products:results,currency:"INR",sample:true});
  }
  if(path==="/api/fms/orders"&&request.method==="POST"){
@@ -167,7 +167,10 @@ export async function handleFmsCommerce(request,env,path,session){
    const qty=Math.floor(Number(line.quantity));
    if(!product||product.division!==division||!Number.isInteger(qty)||qty<1||qty>100)return json({error:"Invalid product or quantity"},400);
    if(!Number(product.price_ready))return json({error:product.name+" price is pending. Please contact FMStore."},409);
-   const weightGrams=500,lineUnit=Math.round(product.price_paise*weightGrams/Number(product.base_weight_grams||500));
+   const weightGrams=product.unit==="g"?Math.floor(Number(line.weightGrams)):0;
+   if(product.unit==="g"&&(!Number.isInteger(weightGrams)||weightGrams<1||weightGrams>5000))return json({error:"Choose a valid weight between 1 and 5000 grams for "+product.name},400);
+   if(product.unit!=="g"&&String(line.size||"").length>12)return json({error:"Invalid garment size"},400);
+   const lineUnit=product.unit==="g"?Math.round(product.price_paise*weightGrams/Number(product.base_weight_grams||500)):product.price_paise;
    const lineTotal=lineUnit*qty;total+=lineTotal;items.push({...product,quantity:qty,weightGrams,selectedUnitPrice:lineUnit,lineTotal});
   }
   await env.DB.prepare("INSERT INTO fms_orders(id,reference,customer_name,customer_phone,customer_address,division,subtotal_paise,total_paise,invoice_number,source) VALUES(?,?,?,?,?,?,?,?,?,'web')").bind(orderId,reference,name,phone,address,division,total,total,reference).run();
