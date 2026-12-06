@@ -534,6 +534,13 @@ async function handle(request,env) {
       }catch(error){console.error("Invoice saved but WhatsApp delivery failed",String(error?.message||error));return json({ok:true,invoiceId,invoiceNumber,totalPaise:total,warning:"Invoice saved in CRM, but WhatsApp delivery failed. Retry or download from invoice history."})}
       return json({ok:true,invoiceId,invoiceNumber,totalPaise:total});
     }
+    const invoicePdfMatch=path.match(/^\/api\/invoices\/([^/]+)\/pdf$/);
+    if(request.method==="GET"&&invoicePdfMatch){
+      const row=await env.DB.prepare("SELECT invoice_number,pdf_base64 FROM crm_invoices WHERE id=?").bind(decodeURIComponent(invoicePdfMatch[1])).first();
+      if(!row)return json({error:"Invoice not found."},404);
+      const bytes=Uint8Array.from(atob(row.pdf_base64),ch=>ch.charCodeAt(0));
+      return new Response(bytes,{headers:{"content-type":"application/pdf","content-disposition":"inline; filename="+JSON.stringify(row.invoice_number+".pdf"),"cache-control":"private, no-store"}});
+    }
     if(request.method==="GET"&&path==="/api/invoices"){
       const {results}=await env.DB.prepare("SELECT id,invoice_number,conversation_id,customer_name,customer_phone,business_name,total_paise,status,created_at FROM crm_invoices ORDER BY created_at DESC LIMIT 100").all();
       return json({invoices:results||[]});
