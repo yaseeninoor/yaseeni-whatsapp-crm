@@ -103,14 +103,16 @@ export async function createFmsWhatsAppCheckout(env,data){
  let total=0,items=[];
  for(const line of data.items){
   const p=await env.DB.prepare("SELECT id,division,name,sku,unit,price_paise,stock_qty FROM fms_products WHERE id=? AND is_active=1").bind(String(line.productId||"")).first();
-  const qty=Math.floor(Number(line.quantity));
-  if(!p||p.division!==division||!Number.isInteger(qty)||qty<1||qty>100)throw new Error("Cart-ல் தவறான பொருள் அல்லது quantity உள்ளது");
+  const qty=Math.floor(Number(line.quantity)),weight=Math.floor(Number(line.weightGrams||500));
+  if(!p||p.division!==division||!Number.isInteger(qty)||qty<1||qty>100||!Number.isInteger(weight)||weight<50||weight>5000)throw new Error("Cart-ல் தவறான பொருள், எடை அல்லது quantity உள்ளது");
+  if(!Number(p.price_ready))throw new Error(p.name+" விலை இன்னும் உறுதி செய்யப்படவில்லை. FMStore குழுவைத் தொடர்புகொள்ளுங்கள்.");
   if(Number(p.stock_qty)>0&&qty>Number(p.stock_qty))throw new Error(p.name+"-க்கு போதுமான stock இல்லை");
-  total+=Number(p.price_paise)*qty;items.push({...p,quantity:qty,lineTotal:Number(p.price_paise)*qty});
+  const unitPrice=Math.round(Number(p.price_paise)*weight/Number(p.base_weight_grams||500));
+  total+=unitPrice*qty;items.push({...p,quantity:qty,weightGrams:weight,selectedUnitPrice:unitPrice,lineTotal:unitPrice*qty});
  }
  const orderId=uid("ord"),reference=refNo();
  await env.DB.prepare("INSERT INTO fms_orders(id,reference,customer_name,customer_phone,customer_address,division,subtotal_paise,total_paise,invoice_number,source) VALUES(?,?,?,?,?,?,?,?,?,'whatsapp')").bind(orderId,reference,name,String(phone).replace(/\D/g,""),address,division,total,total,reference).run();
- for(const item of items)await env.DB.prepare("INSERT INTO fms_order_items(id,order_id,product_id,product_name,sku,unit,quantity,unit_price_paise,line_total_paise) VALUES(?,?,?,?,?,?,?,?,?)").bind(uid("itm"),orderId,item.id,item.name,item.sku,item.unit,item.quantity,item.price_paise,item.lineTotal).run();
+ for(const item of items)await env.DB.prepare("INSERT INTO fms_order_items(id,order_id,product_id,product_name,sku,unit,quantity,weight_grams,unit_price_paise,line_total_paise) VALUES(?,?,?,?,?,?,?,?,?,?)").bind(uid("itm"),orderId,item.id,item.name,item.sku,String(item.weightGrams)+" g",item.quantity,item.weightGrams,item.selectedUnitPrice,item.lineTotal).run();
  try{
   const link=await razorpay("/payment_links",env,{amount:total,currency:"INR",accept_partial:false,reference_id:reference,description:"FMStore order "+reference,customer:{name,contact:String(phone).replace(/\D/g,"")},notify:{sms:false,email:false},reminder_enable:false,notes:{fms_order_id:orderId,fms_reference:reference}});
   await env.DB.prepare("UPDATE fms_orders SET razorpay_order_id=?,updated_at=datetime('now') WHERE id=?").bind(link.id,orderId).run();
@@ -138,7 +140,7 @@ export async function handleFmsCommerce(request,env,path,session){
    const lineTotal=product.price_paise*qty;total+=lineTotal;items.push({...product,quantity:qty,lineTotal});
   }
   await env.DB.prepare("INSERT INTO fms_orders(id,reference,customer_name,customer_phone,customer_address,division,subtotal_paise,total_paise,invoice_number,source) VALUES(?,?,?,?,?,?,?,?,?,'web')").bind(orderId,reference,name,phone,address,division,total,total,reference).run();
-  for(const item of items)await env.DB.prepare("INSERT INTO fms_order_items(id,order_id,product_id,product_name,sku,unit,quantity,unit_price_paise,line_total_paise) VALUES(?,?,?,?,?,?,?,?,?)").bind(uid("itm"),orderId,item.id,item.name,item.sku,item.unit,item.quantity,item.price_paise,item.lineTotal).run();
+  for(const item of items)await env.DB.prepare("INSERT INTO fms_order_items(id,order_id,product_id,product_name,sku,unit,quantity,weight_grams,unit_price_paise,line_total_paise) VALUES(?,?,?,?,?,?,?,?,?,?)").bind(uid("itm"),orderId,item.id,item.name,item.sku,String(item.weightGrams)+" g",item.quantity,item.weightGrams,item.selectedUnitPrice,item.lineTotal).run();
   try{await sendWhatsAppText(env,phone,"FMStore order received. Reference: "+reference+". Total: "+rupees(total)+". Complete payment using the secure checkout link in your order page. We will update you after payment verification.");}catch(e){console.warn("Order WhatsApp notification not sent",e.message)}
   return json({ok:true,orderId,reference,totalPaise:total,currency:"INR",items},201);
  }
