@@ -280,10 +280,10 @@ async function sendFmsList(env,to,conversationId,body,rows,button="Choose"){
 }
 async function saveFmsSession(env,conversationId,state){await env.DB.prepare("INSERT OR REPLACE INTO fms_whatsapp_sessions(conversation_id,state_json,updated_at) VALUES(?,?,datetime('now'))").bind(conversationId,JSON.stringify(state)).run()}
 async function sendFmsProducts(env,value,conversationId,state){
- const {results}=await env.DB.prepare("SELECT id,name,sku,description,price_paise,stock_qty FROM fms_products WHERE division=? AND is_active=1 ORDER BY name LIMIT 8 OFFSET ?").bind(state.division,state.page*8).all();
+ const {results}=await env.DB.prepare("SELECT id,name,sku,description,price_paise,stock_qty FROM fms_products WHERE division=? AND is_active=1 ORDER BY name LIMIT 7 OFFSET ?").bind(state.division,state.page*8).all();
  const rows=(results||[]).map(p=>({id:"fms_product_"+p.id,title:p.name,description:"₹"+(p.price_paise/100).toFixed(2)+" · "+(p.stock_qty>0?"Stock "+p.stock_qty:"Ask availability")}));
  const more=await env.DB.prepare("SELECT COUNT(*) AS n FROM fms_products WHERE division=? AND is_active=1").bind(state.division).first();
- if((state.page+1)*8<Number(more?.n||0))rows.push({id:"fms_next_page",title:"Next products →",description:"See more products"});
+ if((state.page+1)*7<Number(more?.n||0))rows.push({id:"fms_next_page",title:"Next products →",description:"See more products"});
  rows.push({id:"fms_view_cart",title:"View my cart",description:"Review selected products"});
  rows.push({id:"fms_checkout",title:"Checkout",description:"Enter details and pay securely"});
  if(!rows.length)return sendWhatsAppText(env,value.from,"இந்தப் பிரிவில் தற்போது பொருட்கள் இல்லை. FMStore குழுவைத் தொடர்புகொள்ளுங்கள்.",conversationId,"FMStore");
