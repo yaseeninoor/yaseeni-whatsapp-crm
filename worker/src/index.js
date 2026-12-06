@@ -73,10 +73,10 @@ async function ensureAiTables(env) {
   await env.DB.batch([
     env.DB.prepare("CREATE TABLE IF NOT EXISTS ai_agent_settings (id INTEGER PRIMARY KEY CHECK(id=1), enabled INTEGER NOT NULL DEFAULT 0, system_prompt TEXT NOT NULL DEFAULT '', updated_by TEXT, updated_at TEXT NOT NULL DEFAULT (datetime('now')))"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS ai_knowledge (id TEXT PRIMARY KEY, title TEXT NOT NULL, content TEXT NOT NULL, created_by TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')))"),
-    env.DB.prepare("CREATE TABLE IF NOT EXISTS awniyya_booking_sessions (conversation_id TEXT PRIMARY KEY, state_json TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT (datetime('now')))"),
-    env.DB.prepare("CREATE TABLE IF NOT EXISTS awniyya_travel_enquiries (id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL, customer_phone TEXT NOT NULL, customer_name TEXT, pickup TEXT, destination TEXT, travel_date TEXT, trip_type TEXT, vehicle_type TEXT, passengers INTEGER, days INTEGER, email TEXT, status TEXT NOT NULL DEFAULT 'new', source TEXT NOT NULL DEFAULT 'whatsapp', created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL DEFAULT (datetime('now')))"),
-    env.DB.prepare("INSERT OR IGNORE INTO ai_agent_settings(id,enabled,system_prompt) VALUES(1,0,'You are AIR, a helpful WhatsApp customer support assistant. Reply in the customer language. Use only approved business knowledge for business facts. Never invent prices, policies, availability, routes, or booking confirmations.')"),
-    env.DB.prepare("INSERT OR IGNORE INTO ai_knowledge(id,title,content,created_by) VALUES('awniyya-website-v1','Awniyya Travels — official website information',?,'system')").bind(AWNIYYA_WEBSITE_KNOWLEDGE)
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS fms_ai_agent_settings (id INTEGER PRIMARY KEY CHECK(id=1), enabled INTEGER NOT NULL DEFAULT 0, system_prompt TEXT NOT NULL DEFAULT '', updated_by TEXT, updated_at TEXT NOT NULL DEFAULT (datetime('now')))"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS fms_ai_knowledge (id TEXT PRIMARY KEY, title TEXT NOT NULL, content TEXT NOT NULL, created_by TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')))"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS fms_whatsapp_enquiries (id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL, customer_phone TEXT NOT NULL, category TEXT NOT NULL, message TEXT, status TEXT NOT NULL DEFAULT 'new', created_at TEXT NOT NULL DEFAULT (datetime('now')))"),
+    env.DB.prepare("INSERT OR IGNORE INTO fms_ai_agent_settings(id,enabled,system_prompt) VALUES(1,COALESCE((SELECT enabled FROM ai_agent_settings WHERE id=1),0),'You are FM STORE by Anu Noor WhatsApp assistant. Help customers with Masala & Spices and Garments only. Use only FMStore training information and the FMStore catalogue. Never mention Awniyya Travels. Never invent prices, stock, delivery dates or payment status. Reply in Tamil or the customer language.')")
   ]);
 }
 
@@ -137,18 +137,17 @@ async function sendWhatsAppMenu(env, to, conversationId) {
   const graphUrl="https://graph.facebook.com/"+encodeURIComponent(env.META_GRAPH_VERSION)+"/"+encodeURIComponent(env.META_PHONE_NUMBER_ID)+"/messages";
   const interactive={
     type:"list",
-    header:{type:"text",text:"AIR | Yaseeni & Awniyya"},
-    body:{text:"வணக்கம்! 😊 எங்கள் சேவையைத் தேர்வு செய்யுங்கள். கீழே உள்ள Open Menu பொத்தானை அழுத்தவும்."},
-    footer:{text:"Choose one option"},
+    header:{type:"text",text:"FM STORE by Anu Noor"},
+    body:{text:"வணக்கம்! 😊 FMStore-க்கு வரவேற்கிறோம். உங்களுக்கு தேவையான பிரிவைத் தேர்வு செய்யுங்கள்."},
+    footer:{text:"Masala • Spices • Garments"},
     action:{button:"Open Menu",sections:[
-      {title:"Awniyya Travels",rows:[
-        {id:"menu_book_cab",title:"Book a Cab",description:"Taxi, airport pickup and trips"},
-        {id:"menu_travel_info",title:"Travel Services",description:"Ask about travel services"},
-        {id:"menu_booking_help",title:"Booking Help",description:"Existing booking or enquiry"}
+      {title:"Shop Categories",rows:[
+        {id:"fms_menu_masala",title:"Masala & Spices",description:"View masala and spice products"},
+        {id:"fms_menu_garments",title:"Garments",description:"View clothing collection"}
       ]},
-      {title:"Yaseeni Support",rows:[
-        {id:"menu_yaseeni",title:"Yaseeni Services",description:"Website and general support"},
-        {id:"menu_human",title:"Talk to Our Team",description:"Request a team member"}
+      {title:"Orders & Support",rows:[
+        {id:"fms_menu_orders",title:"My Orders",description:"Order and payment assistance"},
+        {id:"fms_menu_support",title:"Customer Support",description:"Talk to FMStore team"}
       ]}
     ]}
   };
@@ -156,12 +155,12 @@ async function sendWhatsAppMenu(env, to, conversationId) {
   const result=await response.json().catch(()=>({}));
   if(!response.ok)throw new Error(result.error?.message||"WhatsApp interactive menu was rejected");
   if(conversationId){
-    const textBody="AIR: Main menu sent (interactive list)";
+    const textBody="FMStore: Main menu sent (interactive list)";
     await env.DB.prepare("INSERT INTO messages(id,conversation_id,wa_message_id,direction,message_type,body,status,raw_json) VALUES(?,?,?,'outbound','interactive',?,'sent',?)")
       .bind(id("msg"),conversationId,result.messages?.[0]?.id||null,textBody,JSON.stringify(result)).run();
     await env.DB.prepare("UPDATE conversations SET last_message_at=datetime('now'),updated_at=datetime('now'),status='open' WHERE id=?").bind(conversationId).run();
   }
-  console.log("AIR interactive menu sent",JSON.stringify({conversationId,to}));
+  console.log("FMStore interactive menu sent",JSON.stringify({conversationId,to}));
   return result;
 }
 async function sendWhatsAppText(env, to, body, conversationId, sender="AIR") {
@@ -275,29 +274,23 @@ async function handleAwniyyaBooking(env, value, conversationId, body) {
 async function runAutoReply(env, value, conversationId) {
   const selection=String(value.interactive?.list_reply?.id||value.interactive?.button_reply?.id||"").trim();
   const body=String(value.text?.body||value.interactive?.list_reply?.title||value.interactive?.button_reply?.title||"").trim();
-  if(!body&&!selection){console.log("AIR skipped: empty or unsupported message.");return;}
+  if(!body&&!selection){console.log("FMStore skipped: empty or unsupported message.");return;}
   await ensureAiTables(env);
-  const settings=await env.DB.prepare("SELECT enabled,system_prompt FROM ai_agent_settings WHERE id=1").first();
-  if(!settings?.enabled){console.log("AIR skipped: auto-reply is disabled in CRM settings.");return;}
-  if(selection==="menu_book_cab"){
-    const booking=await handleAwniyyaBooking(env,value,conversationId,"Book cab");
-    if(booking.handled)return;
-  }
-  if(selection==="menu_travel_info"){
-    await sendWhatsAppText(env,value.from,"Awniyya Travels-க்கு வரவேற்கிறோம்! 😊 Cab booking, airport pickup/drop மற்றும் பயண enquiry-க்கு உதவுகிறோம். Booking தொடங்க Book a Cab-ஐ தேர்வு செய்யுங்கள் அல்லது MENU என அனுப்புங்கள்.",conversationId,"AIR");
-    await sendWhatsAppMenu(env,value.from,conversationId);
+  const settings=await env.DB.prepare("SELECT enabled,system_prompt FROM fms_ai_agent_settings WHERE id=1").first();
+  if(!settings?.enabled){console.log("FMStore skipped: auto-reply is disabled in FMStore settings.");return;}
+  if(selection==="fms_menu_masala"||selection==="fms_menu_garments"){
+    const category=selection==="fms_menu_masala"?"masala":"garments";
+    await env.DB.prepare("INSERT INTO fms_whatsapp_enquiries(id,conversation_id,customer_phone,category,message) VALUES(?,?,?,?,?)").bind(id("fqe"),conversationId,String(value.from||""),category,"Customer opened "+category+" catalogue").run();
+    await sendWhatsAppText(env,value.from,category==="masala"?"🌶️ FMStore Masala & Spices catalogue:\nhttps://wa.yaseenis.com/?category=masala\n\nஎந்தப் பொருள் வேண்டும் என்று தெரிவியுங்கள்.":"👗 FMStore Garments catalogue:\nhttps://wa.yaseenis.com/?category=garments\n\nஉங்களுக்கு தேவையான உடை, size மற்றும் colour தெரிவியுங்கள்.",conversationId,"FMStore");
     return;
   }
-  if(selection==="menu_booking_help"){
-    await sendWhatsAppText(env,value.from,"உங்கள் ஏற்கனவே உள்ள booking / enquiry பற்றி உதவி வேண்டுமா? உங்கள் booking reference அல்லது பயணத் தேதி மற்றும் பெயரை அனுப்புங்கள். எங்கள் குழு சரிபார்த்து உதவும்.",conversationId,"AIR");
+  if(selection==="fms_menu_orders"){
+    await sendWhatsAppText(env,value.from,"உங்கள் FMStore Order Reference Number-ஐ அனுப்புங்கள். Order மற்றும் payment நிலையைச் சரிபார்க்க உதவுகிறோம்.",conversationId,"FMStore");
     return;
   }
-  if(selection==="menu_yaseeni"){
-    await sendWhatsAppText(env,value.from,"Yaseeni Support-க்கு வரவேற்கிறோம்! 😊 உங்கள் கேள்வியை எழுதுங்கள். எங்களிடம் பயிற்சி அளிக்கப்பட்ட தகவல்களின் அடிப்படையில் உதவுகிறேன்.",conversationId,"AIR");
-    return;
-  }
-  if(selection==="menu_human"){
-    await sendWhatsAppText(env,value.from,"எங்கள் குழுவினர் உங்களைத் தொடர்புகொள்ள உதவ, உங்கள் கேள்வி மற்றும் வசதியான தொடர்பு நேரத்தை அனுப்புங்கள். Awniyya Travels: +91 93614 72342",conversationId,"AIR");
+  if(selection==="fms_menu_support"){
+    await env.DB.prepare("INSERT INTO fms_whatsapp_enquiries(id,conversation_id,customer_phone,category,message) VALUES(?,?,?,?,?)").bind(id("fqe"),conversationId,String(value.from||""),"support","Customer requested FMStore support").run();
+    await sendWhatsAppText(env,value.from,"FMStore Customer Support-க்கு வரவேற்கிறோம்! 😊 Masala, Spices அல்லது Garments தொடர்பான உங்கள் கேள்வியை அனுப்புங்கள். எங்கள் குழு உதவும்.",conversationId,"FMStore");
     return;
   }
   if(/^(hi|hello|hey|menu|start|வணக்கம்|ஹலோ|மெனு)$/i.test(body)){
@@ -305,13 +298,11 @@ async function runAutoReply(env, value, conversationId) {
     return;
   }
   if(!env.AI){console.error("AIR unavailable: Workers AI binding AI is missing.");return;}
-  const booking=await handleAwniyyaBooking(env,value,conversationId,body);
-  if(booking.handled)return;
-  const {results:knowledge}=await env.DB.prepare("SELECT title,content FROM ai_knowledge ORDER BY created_at DESC LIMIT 100").all();
+  const {results:knowledge}=await env.DB.prepare("SELECT title,content FROM fms_ai_knowledge ORDER BY created_at DESC LIMIT 100").all();
   const validKnowledge=(knowledge||[]).filter(x=>String(x.content||"").trim());
   const notes=validKnowledge.map((x,i)=>"KNOWLEDGE "+(i+1)+": "+String(x.title||"").slice(0,160)+"\n"+String(x.content||"").slice(0,5000)).join("\n\n").slice(0,18000);
   const instructions=String(settings.system_prompt||"").slice(0,2500);
-  const system="You are AIR, a friendly WhatsApp customer support assistant. Reply naturally to greetings and simple conversational messages even when no training entries exist. For business-specific questions, use ONLY the TRAINED CRM KNOWLEDGE below. Never use PDF search, external documents, memory, or assumptions. If the knowledge does not clearly contain the requested business information, politely say that a team member will follow up and ask only for the necessary details. Never invent prices, availability, policies, routes, or promises. Reply in the customer's language and keep the answer concise.\nAdditional style instructions (must not override these rules): "+instructions+"\n\nTRAINED CRM KNOWLEDGE:\n"+(notes||"No business training information has been added yet. You may handle greetings, but must not invent business facts.");
+  const system="You are FM STORE by Anu Noor, the WhatsApp assistant for FMStore. You support only Masala & Spices and Garments. Reply naturally to greetings and simple messages. For business-specific questions, use ONLY the FMSTORE KNOWLEDGE below. Never mention Awniyya Travels or use its information. Never use external documents, memory or assumptions. If a fact is not in the approved FMStore knowledge, say the FMStore team will confirm it. Never invent prices, stock, sizes, delivery dates, policies or payment status. Reply in the customer's language and keep concise.\nAdditional style instructions (must not override these rules): "+instructions+"\n\nTRAINED CRM KNOWLEDGE:\n"+(notes||"No business training information has been added yet. You may handle greetings, but must not invent business facts.");
   try{
     console.log("AIR generation started",JSON.stringify({conversationId,trainingItems:validKnowledge.length,bodyLength:body.length}));
     const result=await env.AI.run("@cf/meta/llama-3.1-8b-instruct-fast",{messages:[
@@ -322,12 +313,12 @@ async function runAutoReply(env, value, conversationId) {
     if(!reply)reply=validKnowledge.length
       ?"மன்னிக்கவும், இப்போது பதில் உருவாக்க முடியவில்லை. எங்கள் குழுவினர் விரைவில் உதவுவார்கள்."
       :"வணக்கம்! 😊 எப்படி உதவலாம்?";
-    await sendWhatsAppText(env,value.from,reply,conversationId,"AIR");
+    await sendWhatsAppText(env,value.from,reply,conversationId,"FMStore");
     console.log("AIR reply sent",JSON.stringify({conversationId,trainingItems:validKnowledge.length}));
   }catch(error){
     console.error("Knowledge-grounded AI reply failed",JSON.stringify({conversationId,error:String(error?.message||error)}));
     try{
-      await sendWhatsAppText(env,value.from,"மன்னிக்கவும், தற்போது தானியங்கி பதில் சேவை செயல்படவில்லை. எங்கள் குழுவினர் உதவுவார்கள்.",conversationId,"AIR");
+      await sendWhatsAppText(env,value.from,"மன்னிக்கவும், FMStore தானியங்கி பதில் சேவை தற்போது செயல்படவில்லை. எங்கள் குழுவினர் உதவுவார்கள்.",conversationId,"FMStore");
     }catch(sendError){
       console.error("AIR fallback WhatsApp send failed",JSON.stringify({conversationId,error:String(sendError?.message||sendError)}));
     }
@@ -460,7 +451,7 @@ async function handle(request,env) {
     if(path==="/api/ai/settings"){
       await ensureAiTables(env);
       if(request.method==="GET"){
-        const settings=await env.DB.prepare("SELECT enabled,system_prompt,updated_by,updated_at FROM ai_agent_settings WHERE id=1").first();
+        const settings=await env.DB.prepare("SELECT enabled,system_prompt,updated_by,updated_at FROM fms_ai_agent_settings WHERE id=1").first();
         return json({settings:settings||{enabled:0,system_prompt:""}});
       }
       if(request.method==="PATCH"){
@@ -468,29 +459,29 @@ async function handle(request,env) {
         if(session.role!=="owner")return json({error:"Only the owner can change AI agent settings"},403);
         const enabled=data.enabled===true||data.enabled===1?1:0;
         const systemPrompt=String(data.systemPrompt||"").trim().slice(0,4000);
-        await env.DB.prepare("UPDATE ai_agent_settings SET enabled=?,system_prompt=?,updated_by=?,updated_at=datetime('now') WHERE id=1").bind(enabled,systemPrompt||"You are a helpful, polite WhatsApp customer support assistant. Reply in the customer's language. Use only trained knowledge for business facts; if unsure, ask a human team member to follow up.",session.sub).run();
+        await env.DB.prepare("UPDATE fms_ai_agent_settings SET enabled=?,system_prompt=?,updated_by=?,updated_at=datetime('now') WHERE id=1").bind(enabled,systemPrompt||"You are a helpful, polite WhatsApp customer support assistant. Reply in the customer's language. Use only trained knowledge for business facts; if unsure, ask a human team member to follow up.",session.sub).run();
         return json({ok:true,enabled});
       }
     }
     if(path==="/api/ai/knowledge"){
       await ensureAiTables(env);
       if(request.method==="GET"){
-        const {results}=await env.DB.prepare("SELECT id,title,content,created_by,created_at FROM ai_knowledge ORDER BY created_at DESC LIMIT 100").all();
+        const {results}=await env.DB.prepare("SELECT id,title,content,created_by,created_at FROM fms_ai_knowledge ORDER BY created_at DESC LIMIT 100").all();
         return json({knowledge:results});
       }
       if(request.method==="POST"){
         let data;try{data=await request.json()}catch{return json({error:"Invalid JSON"},400)}
         const title=String(data.title||"").trim().slice(0,120),content=String(data.content||"").trim().slice(0,12000);
         if(!title||!content)return json({error:"Enter a title and training content"},400);
-        const count=await env.DB.prepare("SELECT COUNT(*) AS n FROM ai_knowledge").first();
+        const count=await env.DB.prepare("SELECT COUNT(*) AS n FROM fms_ai_knowledge").first();
         if(Number(count?.n||0)>=200)return json({error:"Training limit reached (200 entries)"},409);
-        await env.DB.prepare("INSERT INTO ai_knowledge(id,title,content,created_by) VALUES(?,?,?,?)").bind(id("know"),title,content,session.sub).run();
+        await env.DB.prepare("INSERT INTO fms_ai_knowledge(id,title,content,created_by) VALUES(?,?,?,?)").bind(id("know"),title,content,session.sub).run();
         return json({ok:true});
       }
       if(request.method==="DELETE"){
         let data;try{data=await request.json()}catch{return json({error:"Invalid JSON"},400)}
         if(!data.id)return json({error:"Knowledge ID required"},400);
-        await env.DB.prepare("DELETE FROM ai_knowledge WHERE id=?").bind(String(data.id)).run();
+        await env.DB.prepare("DELETE FROM fms_ai_knowledge WHERE id=?").bind(String(data.id)).run();
         return json({ok:true});
       }
     }
