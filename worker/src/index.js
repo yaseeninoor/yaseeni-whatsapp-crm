@@ -294,7 +294,7 @@ async function sendFmsProducts(env,value,conversationId,state){
 }
 async function sendFmsCart(env,value,conversationId,state){
  const lines=[];
- for(const item of state.cart||[]){const p=await env.DB.prepare("SELECT name,price_paise,price_ready FROM fms_products WHERE id=?").bind(item.productId).first();if(p)lines.push({id:item.productId,name:p.name,qty:item.quantity,weight:item.weightGrams||500,price:Math.round(p.price_paise*(item.weightGrams||500)/500)})}
+ for(const item of state.cart||[]){const p=await env.DB.prepare("SELECT name,price_paise,base_weight_grams,price_ready FROM fms_products WHERE id=?").bind(item.productId).first();if(p)lines.push({id:item.productId,name:p.name,qty:item.quantity,weight:item.weightGrams||500,price:Math.round(p.price_paise*(item.weightGrams||p.base_weight_grams||500)/(p.base_weight_grams||500))})}
  const total=lines.reduce((s,x)=>s+x.price*x.qty,0);
  const summary=lines.length?lines.map(x=>x.name+" · "+x.weight+" g × "+x.qty+" = ₹"+(x.price*x.qty/100).toFixed(2)).join("\n")+"\n\nTotal: ₹"+(total/100).toFixed(2):"Your cart is empty.";
  await saveFmsSession(env,conversationId,state);
@@ -322,7 +322,7 @@ async function runAutoReply(env, value, conversationId) {
     }
     return;
   }
-  if(/^(masala|spices|fish masala|chicken masala|மசாலா|மீன் மசாலா)$/i.test(command)){
+  if(/^(masala|spices|மசாலா)$/i.test(command)){
     shopState={step:"catalog",division:"masala",page:0,cart:[]};
     await env.DB.prepare("DELETE FROM fms_whatsapp_sessions WHERE conversation_id=?").bind(conversationId).run();
     await sendFmsProducts(env,value,conversationId,shopState);return;
@@ -331,6 +331,37 @@ async function runAutoReply(env, value, conversationId) {
     shopState={step:"catalog",division:"garments",page:0,cart:[]};
     await env.DB.prepare("DELETE FROM fms_whatsapp_sessions WHERE conversation_id=?").bind(conversationId).run();
     await sendFmsProducts(env,value,conversationId,shopState);return;
+  }
+  // Natural-language product selection: e.g. "Fish Masala 200g".
+  if(!selection && body && shopState.step!=="customer_name" && shopState.step!=="customer_address" && shopState.step!=="invoice_customer_name"){
+    const requestedWeight=body.toLowerCase().match(/(\\d+(?:\\.\\d+)?)\\s*(kg|g|gm|gram|grams|கிராம்|கிலோ)/);
+    const weightGrams=requestedWeight ? Math.round(Number(requestedWeight[1])*(/kg|கிலோ/.test(requestedWeight[2])?1000:1)) : 0;
+    const productRows=await env.DB.prepare("SELECT id,name,price_paise,base_weight_grams,price_ready,stock_qty FROM fms_products WHERE division=? AND is_active=1 ORDER BY name").bind(shopState.division||"masala").all();
+    const normalized=body.toLocaleLowerCase().replace(/[^\\p{L}\\p{N}]+/gu," ").trim();
+    const matched=(productRows.results||[]).find(p=>{
+      const n=String(p.name||"").toLocaleLowerCase().replace(/[^\\p{L}\\p{N}]+/gu," ").trim();
+      return n && (normalized===n || normalized.startsWith(n+" ") || normalized.includes(n));
+    });
+    if(matched){
+      if(!Number(matched.price_ready)){
+        await sendWhatsAppText(env,value.from,matched.name+"-க்கான விலை இன்னும் நிர்ணயிக்கப்படவில்லை. விலையை நிர்வாகி update செய்ததும் வாங்கலாம். வேறு விலை உள்ள பொருளைத் தேர்வு செய்ய MENU அனுப்புங்கள்.",conversationId,"FM ANU NOOR");return;
+      }
+      shopState.selectedProductId=matched.id;
+      if(weightGrams){
+        if(weightGrams<50||weightGrams>5000){await sendWhatsAppText(env,value.from,"50 g முதல் 5000 g வரை எடையை அனுப்புங்கள். உதாரணம்: Fish Masala 200g.",conversationId,"FM ANU NOOR");return;}
+        shopState.selectedWeightGrams=weightGrams;shopState.step="quantity";await saveFmsSession(env,conversationId,shopState);
+        await sendWhatsAppText(env,value.from,"✅ "+matched.name+" தேர்வு செய்யப்பட்டது.\\nஎடை: "+weightGrams+" g\\nவிலை: ₹"+(Math.round(matched.price_paise*weightGrams/(matched.base_weight_grams||500))/100).toFixed(2)+" / பாக்கெட்\\nஎத்தனை பாக்கெட் வேண்டும்? எண்ணிக்கையை அனுப்புங்கள்.",conversationId,"FM ANU NOOR");return;
+      }
+      shopState.step="weight";await saveFmsSession(env,conversationId,shopState);
+      await sendFmsList(env,value.from,conversationId,matched.name+" · ₹"+(matched.price_paise/100).toFixed(2)+" / "+matched.base_weight_grams+" g\\nஎடையைத் தேர்வு செய்யுங்கள்.",[
+        {id:"fms_weight_100",title:"100 g",description:"100 கிராம்"},
+        {id:"fms_weight_200",title:"200 g",description:"200 கிராம்"},
+        {id:"fms_weight_250",title:"250 g",description:"250 கிராம்"},
+        {id:"fms_weight_500",title:"500 g",description:"அரை கிலோ"},
+        {id:"fms_weight_1000",title:"1 kg",description:"ஒரு கிலோ"},
+        {id:"fms_weight_custom",title:"Custom Grams",description:"விருப்பமான எடை"}
+      ],"Select weight");return;
+    }
   }
   if(selection==="fms_menu_masala"||selection==="fms_menu_garments"){
     shopState={step:"catalog",division:selection==="fms_menu_masala"?"masala":"garments",page:0,cart:[]};
