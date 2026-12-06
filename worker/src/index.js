@@ -332,6 +332,46 @@ async function runAutoReply(env, value, conversationId) {
     await env.DB.prepare("DELETE FROM fms_whatsapp_sessions WHERE conversation_id=?").bind(conversationId).run();
     await sendFmsProducts(env,value,conversationId,shopState);return;
   }
+  // Multi-item WhatsApp order parser. Accept one product per line, e.g.
+  // Fish Masala 50g : 2 nos | Mutton Masala 50g : 1 nos | Chicken Gravy Masala : 50g : 1
+  if(!selection && body.includes("\n") && !["customer_name","customer_address","invoice_customer_name","lookup_order"].includes(shopState.step)){
+    const rows=await env.DB.prepare("SELECT id,name,division,price_paise,base_weight_grams,price_ready,stock_qty FROM fms_products WHERE is_active=1 ORDER BY name").all();
+    const products=rows.results||[];
+    const parsed=[],problems=[];
+    const inputLines=body.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
+    for(let index=0;index<inputLines.length;index++){
+      let line=inputLines[index].replace(/^\s*\d+[.)\-]\s*/,"").trim();
+      const lower=line.toLocaleLowerCase();
+      const product=products.find(p=>{
+        const name=String(p.name||"").toLocaleLowerCase();
+        return name && (lower===name || lower.includes(name));
+      });
+      if(!product){problems.push("வரி "+(index+1)+": பொருள் பெயர் புரியவில்லை — "+line);continue;}
+      const rest=line.toLocaleLowerCase().replace(String(product.name).toLocaleLowerCase()," ");
+      const weightMatch=rest.match(/(\d+(?:\.\d+)?)\s*(kg|kgs|கிலோ|g|gm|gms|gram|grams|கிராம்)?/i);
+      const qtyMatch=rest.match(/(?:[:x×*]\s*)?(\d{1,3})\s*(?:nos?|pcs?|பாக்கெட்|பேக்|எண்ணிக்கை)?\s*$/i);
+      let grams=weightMatch?Math.round(Number(weightMatch[1])*(/^(kg|kgs|கிலோ)$/i.test(weightMatch[2]||"g")?1000:1)):0;
+      if(!grams) {const tamilHalf=/அரை\s*கிலோ/.test(rest);grams=tamilHalf?500:0;}
+      const qty=qtyMatch?Number(qtyMatch[1]):0;
+      if(!grams||grams<50||grams>5000){problems.push(product.name+": 50g–5000g எடையை குறிப்பிடுங்கள்.");continue;}
+      if(!Number.isInteger(qty)||qty<1||qty>100){problems.push(product.name+": Quantity-ஐ குறிப்பிடுங்கள் (எ.கா. 2 nos).");continue;}
+      if(!Number(product.price_ready)){problems.push(product.name+": விலை இன்னும் நிர்ணயிக்கப்படவில்லை.");continue;}
+      if(product.division!=="masala"){problems.push(product.name+": இந்த multi-line format தற்போது Masala & Spices பொருட்களுக்கு மட்டுமே.");continue;}
+      parsed.push({productId:product.id,weightGrams:grams,quantity:qty});
+    }
+    if(problems.length){
+      await sendWhatsAppText(env,value.from,"உங்கள் பட்டியலை முழுமையாக Cart-ல் சேர்க்கவில்லை. தயவுசெய்து இதைச் சரிசெய்யுங்கள்:\n"+problems.join("\n")+"\n\nசரியான வடிவம்:\nFish Masala 50g : 2 nos\nMutton Masala 50g : 1 nos\nChicken Gravy Masala : 50g : 1",conversationId,"FM ANU NOOR");return;
+    }
+    if(parsed.length){
+      const cart=[...(shopState.cart||[])];
+      for(const item of parsed){
+        const existing=cart.find(x=>x.productId===item.productId&&Number(x.weightGrams)===item.weightGrams);
+        if(existing)existing.quantity=Number(existing.quantity)+item.quantity;else cart.push(item);
+      }
+      shopState={...shopState,step:"cart",division:"masala",cart};
+      await sendFmsCart(env,value,conversationId,shopState);return;
+    }
+  }
   // Natural-language product selection: e.g. "Fish Masala 200g".
   if(!selection && body && shopState.step!=="customer_name" && shopState.step!=="customer_address" && shopState.step!=="invoice_customer_name"){
     const requestedWeight=body.toLowerCase().match(/(\d+(?:\.\d+)?)\s*(kg|g|gm|gram|grams|கிராம்|கிலோ)/);
