@@ -76,6 +76,7 @@ async function ensureAiTables(env) {
     env.DB.prepare("CREATE TABLE IF NOT EXISTS fms_ai_agent_settings (id INTEGER PRIMARY KEY CHECK(id=1), enabled INTEGER NOT NULL DEFAULT 0, system_prompt TEXT NOT NULL DEFAULT '', updated_by TEXT, updated_at TEXT NOT NULL DEFAULT (datetime('now')))"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS fms_ai_knowledge (id TEXT PRIMARY KEY, title TEXT NOT NULL, content TEXT NOT NULL, created_by TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')))"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS fms_whatsapp_enquiries (id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL, customer_phone TEXT NOT NULL, category TEXT NOT NULL, message TEXT, status TEXT NOT NULL DEFAULT 'new', created_at TEXT NOT NULL DEFAULT (datetime('now')))"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS fms_whatsapp_sessions (conversation_id TEXT PRIMARY KEY, state_json TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT (datetime('now')))"),
     env.DB.prepare("INSERT OR IGNORE INTO fms_ai_agent_settings(id,enabled,system_prompt) VALUES(1,COALESCE((SELECT enabled FROM ai_agent_settings WHERE id=1),0),'You are FM STORE by Anu Noor WhatsApp assistant. Help customers with Masala & Spices and Garments only. Use only FMStore training information and the FMStore catalogue. Never mention Awniyya Travels. Never invent prices, stock, delivery dates or payment status. Reply in Tamil or the customer language.')")
   ]);
 }
