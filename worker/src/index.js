@@ -282,8 +282,8 @@ async function sendFmsList(env,to,conversationId,body,rows,button="Choose"){
 }
 async function saveFmsSession(env,conversationId,state){await env.DB.prepare("INSERT OR REPLACE INTO fms_whatsapp_sessions(conversation_id,state_json,updated_at) VALUES(?,?,datetime('now'))").bind(conversationId,JSON.stringify(state)).run()}
 async function sendFmsProducts(env,value,conversationId,state){
- const {results}=await env.DB.prepare("SELECT id,name,sku,description,price_paise,stock_qty FROM fms_products WHERE division=? AND is_active=1 ORDER BY name LIMIT 7 OFFSET ?").bind(state.division,state.page*7).all();
- const rows=(results||[]).map(p=>({id:"fms_product_"+p.id,title:p.name,description:"₹"+(p.price_paise/100).toFixed(2)+" · "+(p.stock_qty>0?"Stock "+p.stock_qty:"Ask availability")}));
+ const {results}=await env.DB.prepare("SELECT id,name,sku,description,price_paise,price_ready,base_weight_grams,stock_qty FROM fms_products WHERE division=? AND is_active=1 ORDER BY name LIMIT 7 OFFSET ?").bind(state.division,state.page*7).all();
+ const rows=(results||[]).map(p=>({id:"fms_product_"+p.id,title:p.name,description:(p.price_ready?"₹"+(p.price_paise/100).toFixed(2)+" / "+p.base_weight_grams+" g":"Price pending")+" · "+(p.stock_qty>0?"Stock "+p.stock_qty:"Ask availability")}));
  const more=await env.DB.prepare("SELECT COUNT(*) AS n FROM fms_products WHERE division=? AND is_active=1").bind(state.division).first();
  if((state.page+1)*7<Number(more?.n||0))rows.push({id:"fms_next_page",title:"Next products →",description:"See more products"});
  rows.push({id:"fms_view_cart",title:"View my cart",description:"Review selected products"});
@@ -294,9 +294,9 @@ async function sendFmsProducts(env,value,conversationId,state){
 }
 async function sendFmsCart(env,value,conversationId,state){
  const lines=[];
- for(const item of state.cart||[]){const p=await env.DB.prepare("SELECT name,price_paise FROM fms_products WHERE id=?").bind(item.productId).first();if(p)lines.push({id:item.productId,name:p.name,qty:item.quantity,price:p.price_paise})}
+ for(const item of state.cart||[]){const p=await env.DB.prepare("SELECT name,price_paise,price_ready FROM fms_products WHERE id=?").bind(item.productId).first();if(p)lines.push({id:item.productId,name:p.name,qty:item.quantity,weight:item.weightGrams||500,price:Math.round(p.price_paise*(item.weightGrams||500)/500)})}
  const total=lines.reduce((s,x)=>s+x.price*x.qty,0);
- const summary=lines.length?lines.map(x=>x.name+" × "+x.qty+" = ₹"+(x.price*x.qty/100).toFixed(2)).join("\n")+"\n\nTotal: ₹"+(total/100).toFixed(2):"Your cart is empty.";
+ const summary=lines.length?lines.map(x=>x.name+" · "+x.weight+" g × "+x.qty+" = ₹"+(x.price*x.qty/100).toFixed(2)).join("\n")+"\n\nTotal: ₹"+(total/100).toFixed(2):"Your cart is empty.";
  await saveFmsSession(env,conversationId,state);
  await sendFmsList(env,value.from,conversationId,summary,[{id:"fms_add_more",title:"Add more products",description:"Continue shopping"},{id:"fms_checkout",title:"Checkout",description:"Continue to customer details and payment"},{id:"fms_clear_cart",title:"Clear cart",description:"Remove all selected products"}],"Cart options");
 }
