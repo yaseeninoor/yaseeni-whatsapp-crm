@@ -457,12 +457,23 @@ async function runAutoReply(env, value, conversationId) {
     await sendWhatsAppText(env,value.from,"தேர்ந்தெடுத்த எடை: "+preset+" g. எத்தனை பாக்கெட் வேண்டும்? எண்ணிக்கையை அனுப்புங்கள்.",conversationId,"FM ANU NOOR");return;
   }
   if((shopState.step==="weight"||shopState.step==="weight_custom")&&!selection&&body){
-    const kg=body.toLowerCase().match(/(\\d+(?:\\.\\d+)?)\\s*(?:kg|கிலோ)/);
-    const number=Number((body.match(/\\d+(?:\\.\\d+)?/)||[])[0]||0);
-    const grams=kg?Number(kg[1])*1000:number;
-    if(!Number.isFinite(grams)||grams<50||grams>5000){await sendWhatsAppText(env,value.from,"சரியான எடையை அனுப்புங்கள். உதாரணம்: 350 அல்லது 1 kg. 50 g முதல் 5000 g வரை.",conversationId,"FM ANU NOOR");return;}
+    const text=body.toLocaleLowerCase().trim().replace(/,/g,".");
+    let grams=0;
+    const unitMatch=text.match(/(\\d+(?:\\.\\d+)?)\\s*(kg|kgs|கிலோ|g|gm|gms|gram|grams|கிராம்)?/i);
+    if(unitMatch){
+      const amount=Number(unitMatch[1]);
+      const unit=String(unitMatch[2]||"g").toLowerCase();
+      grams=/^(kg|kgs|கிலோ)$/.test(unit)?amount*1000:amount;
+    }else if(/அரை\\s*கிலோ/.test(text)){grams=500;}
+    else if(/கால்\\s*கிலோ/.test(text)){grams=250;}
+    else if(/ஒரு\\s*கிலோ/.test(text)){grams=1000;}
+    if(!Number.isFinite(grams)||grams<50||grams>5000){
+      await sendWhatsAppText(env,value.from,"தயவுசெய்து எடையை அனுப்புங்கள். உதாரணம்: 50g, 200 g, 350 கிராம், 0.5 kg அல்லது அரை கிலோ. அனுமதிக்கப்பட்ட அளவு: 50 g முதல் 5000 g வரை.",conversationId,"FM ANU NOOR");return;
+    }
     shopState.selectedWeightGrams=Math.round(grams);shopState.step="quantity";await saveFmsSession(env,conversationId,shopState);
-    await sendWhatsAppText(env,value.from,"எடை: "+shopState.selectedWeightGrams+" g. எத்தனை பாக்கெட் வேண்டும்? எண்ணிக்கையை அனுப்புங்கள்.",conversationId,"FM ANU NOOR");return;
+    const selected=await env.DB.prepare("SELECT name,price_paise,base_weight_grams FROM fms_products WHERE id=? AND is_active=1").bind(shopState.selectedProductId).first();
+    const packPrice=selected?Math.round(Number(selected.price_paise||0)*shopState.selectedWeightGrams/Math.max(1,Number(selected.base_weight_grams||500))):0;
+    await sendWhatsAppText(env,value.from,"✅ "+(selected?.name||"பொருள்")+" · "+shopState.selectedWeightGrams+" g தேர்வு செய்யப்பட்டது.\\nஒரு பாக்கெட் விலை: ₹"+(packPrice/100).toFixed(2)+"\\nஎத்தனை பாக்கெட் வேண்டும்? 1, 2, 3 போன்ற எண்ணிக்கையை அனுப்புங்கள்.",conversationId,"FM ANU NOOR");return;
   }
   if(shopState.step==="quantity"&&!selection&&body){
     const qty=Number(body.match(/^\s*(\d{1,3})\s*$/)?.[1]||0);
