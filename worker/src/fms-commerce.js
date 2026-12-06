@@ -287,8 +287,5 @@ export async function handleFmsCommerce(request,env,path,session){
   return json({ok:true,id});
  }
 
-  if(!session)return json({error:"Sign in required"},401);
-  const {results}=await env.DB.prepare("SELECT * FROM fms_products ORDER BY division,name").all();return json({products:results});
- }
  return json({error:"FMS route not found"},404);
 }
