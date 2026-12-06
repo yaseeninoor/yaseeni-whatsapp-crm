@@ -64,7 +64,7 @@ function makePdf(lines){
  return enc.encode(out);
 }
 async function getOrder(env,idOrRef){
- return env.DB.prepare("SELECT * FROM fms_orders WHERE id=? OR reference=?").bind(idOrRef,idOrRef).first();
+ return env.DB.prepare("SELECT * FROM fms_orders WHERE id=? OR reference=? OR razorpay_order_id=?").bind(idOrRef,idOrRef,idOrRef).first();
 }
 async function invoiceLines(env,order){
  const {results}=await env.DB.prepare("SELECT product_name,sku,unit,quantity,unit_price_paise,line_total_paise FROM fms_order_items WHERE order_id=? ORDER BY rowid").bind(order.id).all();
@@ -131,9 +131,12 @@ export async function handleFmsCommerce(request,env,path,session){
   if(orderId!==order.razorpay_order_id||!paymentId)return json({error:"Payment details do not match this order"},400);
   const expected=await hmacHex(env.RAZORPAY_KEY_SECRET,orderId+"|"+paymentId);
   if(signature.length!==expected.length||![...signature].every((c,i)=>c===expected[i]))return json({error:"Payment signature verification failed"},400);
+  const paymentResponse=await fetch("https://api.razorpay.com/v1/payments/"+encodeURIComponent(paymentId),{headers:{"Authorization":"Basic "+btoa(env.RAZORPAY_KEY_ID+":"+env.RAZORPAY_KEY_SECRET)}});
+  const paymentData=await paymentResponse.json().catch(()=>({}));
+  if(!paymentResponse.ok||paymentData.order_id!==orderId||paymentData.status!=="captured")return json({error:"Razorpay has not confirmed a captured payment yet. Please retry shortly."},409);
   await env.DB.prepare("UPDATE fms_orders SET payment_status='paid',status='confirmed',razorpay_payment_id=?,updated_at=datetime('now') WHERE id=?").bind(paymentId,order.id).run();
   await env.DB.prepare("INSERT INTO fms_payment_events(id,order_id,event_type,payment_id,payload_json) VALUES(?,?,?,?,?)").bind(uid("pay"),order.id,"checkout.verified",paymentId,JSON.stringify({razorpay_order_id:orderId})).run();
-  try{await sendWhatsAppText(env,order.customer_phone,"Payment received for "+order.reference+". Your FMStore order is confirmed. Your invoice is being prepared.");}catch(e){console.warn("Payment WhatsApp notification failed",e.message)}
+  try{await sendWhatsAppText(env,order.customer_phone,"Payment received for "+order.reference+". Your FMStore order is confirmed.");const paidOrder=await getOrder(env,order.id);const {lines}=await invoiceLines(env,paidOrder);await sendInvoiceWhatsApp(env,paidOrder,makePdf(lines));}catch(e){console.warn("Paid-order WhatsApp invoice delivery failed",e.message)}
   return json({ok:true,reference:order.reference,paymentStatus:"paid"});
  }
  if(path==="/api/fms/razorpay/webhook"&&request.method==="POST"){
