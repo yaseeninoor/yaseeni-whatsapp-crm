@@ -58,7 +58,7 @@ function makePdf(lines){
  const pages=[];let cmds=[],y=790;
  const rect=(x,yy,w,h,color)=>cmds.push(color+" rg "+x+" "+yy+" "+w+" "+h+" re f");
  const text=(x,yy,size,value,font="F1",color="0.12 0.20 0.17")=>cmds.push("BT /"+font+" "+size+" Tf "+color+" rg 1 0 0 1 "+x+" "+yy+" Tm ("+esc(value)+") Tj ET");
- const newPage=()=>{if(cmds.length)pages.push(cmds.join("\n"));cmds=[];y=790;rect(0,748,595,94,"0.07 0.27 0.20");rect(0,742,595,6,"0.82 0.62 0.27");text(42,805,20,"FM ANU NOOR","F2","1 1 1");text(42,785,9,"SPICES & GARMENTS","F1","0.94 0.91 0.82");text(42,765,8,"noor@yaseenis.com  |  wa.yaseenis.com","F1","1 1 1");y=715};
+ const newPage=()=>{if(cmds.length)pages.push(cmds.join("\n"));cmds=[];y=790;cmds.push("q 0.72 0.78 0.72 RG 1 w 24 24 547 794 re S Q");rect(0,748,595,94,"0.07 0.27 0.20");rect(0,742,595,6,"0.82 0.62 0.27");text(42,805,20,"FM ANU NOOR","F2","1 1 1");text(42,785,9,"SPICES & GARMENTS","F1","0.94 0.91 0.82");text(42,765,8,"noor@yaseenis.com  |  wa.yaseenis.com","F1","1 1 1");y=715};
  newPage();
  const title=lines.find(x=>x==="ORDER RECEIPT"||x==="PROVISIONAL INVOICE")||"ORDER RECEIPT";
  text(42,y,15,title,"F2","0.07 0.27 0.20");y-=25;
@@ -66,10 +66,10 @@ function makePdf(lines){
  for(let i=0;i<contentLines.length;i++){
   const line=contentLines[i];
   if(line.startsWith("ITEMS")){
-   y-=5;rect(38,y-7,519,22,"0.90 0.93 0.89");text(46,y,9,"PRODUCT / SKU","F2","0.10 0.22 0.17");text(365,y,9,"QTY / WEIGHT","F2","0.10 0.22 0.17");text(490,y,9,"AMOUNT","F2","0.10 0.22 0.17");y-=24;continue;
+   y-=5;rect(38,y-7,519,22,"0.90 0.93 0.89");text(46,y,9,"PRODUCT / SKU","F2","0.10 0.22 0.17");text(280,y,8,"RATE / KG","F2","0.10 0.22 0.17");text(375,y,8,"QTY / GRAMS","F2","0.10 0.22 0.17");text(500,y,8,"AMOUNT","F2","0.10 0.22 0.17");y-=24;continue;
   }
   if(line.startsWith("ITEM|")){
-   const p=line.split("|");text(46,y,9,p[1]||"");text(46,y-12,7,p[2]||"","F1","0.38 0.43 0.40");text(365,y,8,p[3]||"");text(490,y,8,p[4]||"");y-=29;continue;
+   const p=line.split("|");text(46,y,8,p[1]||"");text(280,y,8,p[2]||"","F1","0.25 0.30 0.27");text(375,y,7,p[3]||"","F1","0.25 0.30 0.27");text(500,y,8,p[4]||"");y-=29;continue;
   }
   if(line==="---"){rect(42,y,510,0.6,"0.82 0.85 0.82");y-=13;continue}
   const bold=/^(Invoice|Order reference|Date|Payment status|Subtotal|CGST|SGST|IGST|Tax|TOTAL|GSTIN|Customer|Phone|Address|Division):/.test(line);
