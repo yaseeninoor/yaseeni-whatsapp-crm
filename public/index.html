@@ -408,7 +408,29 @@ async function loadThread(id,name,insideRefresh=false){
   paymentBtn.disabled=true;paymentBtn.textContent="Creating…";
   try{const result=await api("/api/conversations/"+encodeURIComponent(id)+"/payment-link",{amount,description});if(result.shortUrl){try{await navigator.clipboard.writeText(result.shortUrl)}catch{}alert("Payment link created.\\n"+result.shortUrl+(result.warning?"\\n"+result.warning:""))}}catch(e){alert("Payment link failed: "+e.message)}finally{paymentBtn.disabled=false;paymentBtn.textContent="💳 Create payment link"}
  };
- toolsBar.append(quick,saveQuick,paymentBtn);pane.append(toolsBar);
+
+ const invoiceBtn=el("button","secondary small","🧾 Create invoice");invoiceBtn.type="button";invoiceBtn.onclick=async()=>{
+  const businessName=prompt("Business name","Yaseeni");if(businessName===null)return;
+  const customerName=prompt("Customer name",name);if(customerName===null)return;
+  const rawItems=prompt("Invoice items: one per line as Description | Quantity | Rate in INR\nExample:\nService charge | 1 | 500\nTravel | 2 | 250");if(rawItems===null)return;
+  const items=rawItems.split(/\r?\n/).map(line=>{const p=line.split("|").map(x=>x.trim());return {description:p[0],quantity:Number(p[1]),rate:Number(p[2])}}).filter(x=>x.description);
+  if(!items.length||items.some(x=>!Number.isFinite(x.quantity)||x.quantity<=0||!Number.isFinite(x.rate)||x.rate<0)){alert("Please enter items as Description | Quantity | Rate.");return}
+  const taxText=prompt("Tax percentage (enter 0 if not applicable)","0");if(taxText===null)return;
+  const taxPercent=Number(taxText);if(!Number.isFinite(taxPercent)||taxPercent<0||taxPercent>100){alert("Enter a tax percentage from 0 to 100.");return}
+  if(!confirm("Create and store this invoice, then send its PDF to "+name+" on WhatsApp?"))return;
+  invoiceBtn.disabled=true;invoiceBtn.textContent="Creating…";
+  try{const result=await api("/api/conversations/"+encodeURIComponent(id)+"/invoice",{businessName,customerName,items,taxPercent});alert("Invoice "+result.invoiceNumber+" created and saved."+(result.warning?"\n"+result.warning:""))}
+  catch(e){alert("Invoice creation failed: "+e.message)}
+  finally{invoiceBtn.disabled=false;invoiceBtn.textContent="🧾 Create invoice"}
+ };
+ const invoiceHistoryBtn=el("button","secondary small","Invoice history");invoiceHistoryBtn.type="button";invoiceHistoryBtn.onclick=async()=>{
+  try{const d=await api("/api/invoices");const rows=(d.invoices||[]).filter(x=>x.conversation_id===id);if(!rows.length){alert("No invoices saved for this customer yet.");return}
+   const choice=prompt("Saved invoices:\n"+rows.map((x,i)=>(i+1)+". "+x.invoice_number+" · INR "+(x.total_paise/100).toFixed(2)+" · "+x.status).join("\n")+"\n\nEnter invoice number from the list to open (1-"+rows.length+")");
+   if(choice===null)return;const n=Number(choice);if(!Number.isInteger(n)||n<1||n>rows.length){alert("Invalid selection.");return}
+   window.open("/api/invoices/"+encodeURIComponent(rows[n-1].id)+"/pdf","_blank","noopener");
+  }catch(e){alert("Could not load invoices: "+e.message)}
+ };
+ toolsBar.append(quick,saveQuick,paymentBtn,invoiceBtn,invoiceHistoryBtn);pane.append(toolsBar);
  const crmPanel=el("div","crm-panel");
  try{
   const md=await api("/api/conversations/"+encodeURIComponent(id)+"/meta");
