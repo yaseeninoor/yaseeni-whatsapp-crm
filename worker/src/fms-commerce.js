@@ -264,5 +264,31 @@ export async function handleFmsCommerce(request,env,path,session){
   if(!session)return json({error:"Sign in required"},401);
   const {results}=await env.DB.prepare("SELECT * FROM fms_products ORDER BY division,name").all();return json({products:results});
  }
+ if(path==="/api/fms/products"&&request.method==="POST"){
+  if(!session)return json({error:"Sign in required"},401);
+  let d;try{d=await request.json()}catch{return json({error:"Invalid JSON"},400)}
+  const division=safeText(d.division,20).toLowerCase(),name=safeText(d.name,120),sku=safeText(d.sku,40).toUpperCase(),unit=safeText(d.unit,12).toLowerCase(),description=safeText(d.description,1000);
+  const weight=Math.floor(Number(d.base_weight_grams||500)),price=Math.round(Number(d.price_rupees||0)*100),stock=Math.floor(Number(d.stock_qty||0));
+  if(!["masala","garments"].includes(division)||!name||!sku||!["g","piece"].includes(unit)||!Number.isInteger(weight)||weight<1||weight>5000||!Number.isSafeInteger(price)||price<0||price>100000000||!Number.isInteger(stock)||stock<0||stock>1000000)return json({error:"Check category, product name, SKU, unit, weight, price and stock values."},400);
+  const productId=uid("prd");
+  try{await env.DB.prepare("INSERT INTO fms_products(id,division,name,sku,description,unit,price_paise,base_weight_grams,price_ready,stock_qty,is_active) VALUES(?,?,?,?,?,?,?,?,?,?,1)").bind(productId,division,name,sku,description,unit,price,weight,d.price_ready?1:0,stock).run()}catch(e){return json({error:e.message.includes("UNIQUE")?"This SKU already exists. Use a unique SKU.":e.message},409)}
+  return json({ok:true,id:productId});
+ }
+ const productMatch=path.match(/^\\/api\\/fms\\/products\\/([^/]+)$/);
+ if(productMatch&&request.method==="PATCH"){
+  if(!session)return json({error:"Sign in required"},401);
+  let d;try{d=await request.json()}catch{return json({error:"Invalid JSON"},400)}
+  const id=decodeURIComponent(productMatch[1]),existing=await env.DB.prepare("SELECT * FROM fms_products WHERE id=?").bind(id).first();
+  if(!existing)return json({error:"Product not found"},404);
+  const division=safeText(d.division??existing.division,20).toLowerCase(),name=safeText(d.name??existing.name,120),sku=safeText(d.sku??existing.sku,40).toUpperCase(),unit=safeText(d.unit??existing.unit,12).toLowerCase(),description=safeText(d.description??existing.description,1000);
+  const weight=Math.floor(Number(d.base_weight_grams??existing.base_weight_grams)),price=Math.round(Number(d.price_rupees??(Number(existing.price_paise)/100))*100),stock=Math.floor(Number(d.stock_qty??existing.stock_qty));
+  if(!["masala","garments"].includes(division)||!name||!sku||!["g","piece"].includes(unit)||!Number.isInteger(weight)||weight<1||weight>5000||!Number.isSafeInteger(price)||price<0||price>100000000||!Number.isInteger(stock)||stock<0||stock>1000000)return json({error:"Invalid product details."},400);
+  try{await env.DB.prepare("UPDATE fms_products SET division=?,name=?,sku=?,description=?,unit=?,price_paise=?,base_weight_grams=?,price_ready=?,stock_qty=?,is_active=? WHERE id=?").bind(division,name,sku,description,unit,price,weight,d.price_ready===undefined?existing.price_ready:(d.price_ready?1:0),stock,d.is_active===undefined?existing.is_active:(d.is_active?1:0),id).run()}catch(e){return json({error:e.message.includes("UNIQUE")?"This SKU already exists.":e.message},409)}
+  return json({ok:true,id});
+ }
+
+  if(!session)return json({error:"Sign in required"},401);
+  const {results}=await env.DB.prepare("SELECT * FROM fms_products ORDER BY division,name").all();return json({products:results});
+ }
  return json({error:"FMS route not found"},404);
 }
