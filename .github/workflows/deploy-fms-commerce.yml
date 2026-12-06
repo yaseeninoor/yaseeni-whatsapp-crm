@@ -18,6 +18,9 @@ jobs:
       - name: Install Worker dependencies
         working-directory: worker
         run: npm install
+      - name: Check Worker JavaScript syntax
+        working-directory: worker
+        run: node --check src/index.js && node --check src/fms-commerce.js
       - name: Deploy existing Cloudflare Worker
         working-directory: worker
         run: npx wrangler deploy --config wrangler.toml
