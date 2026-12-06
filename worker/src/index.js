@@ -311,6 +311,40 @@ async function runAutoReply(env, value, conversationId) {
   let shopState={step:"",division:"masala",page:0,cart:[]};
   try{if(sessionRow?.state_json)shopState={...shopState,...JSON.parse(sessionRow.state_json)}}catch{}
 
+  // Global navigation commands always take priority over an unfinished invoice/name prompt.
+  const command=body.toLocaleLowerCase().trim();
+  if(/^(hi|hello|hey|start|menu|main menu|catalog|catalogue|கடை|மெனு|வணக்கம்|ஹலோ)$/i.test(command)){
+    await env.DB.prepare("DELETE FROM fms_whatsapp_sessions WHERE conversation_id=?").bind(conversationId).run();
+    if(/^(catalog|catalogue|கடை)$/i.test(command)){
+      await sendWhatsAppText(env,value.from,"எந்தப் பிரிவைப் பார்க்க விரும்புகிறீர்கள்?\n1. Masala & Spices\n2. Garments\n\nMASALA அல்லது GARMENTS என்று அனுப்புங்கள்.",conversationId,"FM ANU NOOR");
+    }else{
+      await sendWhatsAppMenu(env,value.from,conversationId);
+    }
+    return;
+  }
+  if(/^(masala|spices|fish masala|chicken masala|மசாலா|மீன் மசாலா)$/i.test(command)){
+    shopState={step:"catalog",division:"masala",page:0,cart:[]};
+    await env.DB.prepare("DELETE FROM fms_whatsapp_sessions WHERE conversation_id=?").bind(conversationId).run();
+    await sendFmsProducts(env,value,conversationId,shopState);return;
+  }
+  if(/^(garments|clothes|dress|ஆடை|துணி)$/i.test(command)){
+    shopState={step:"catalog",division:"garments",page:0,cart:[]};
+    await env.DB.prepare("DELETE FROM fms_whatsapp_sessions WHERE conversation_id=?").bind(conversationId).run();
+    await sendFmsProducts(env,value,conversationId,shopState);return;
+  }
+  if(selection==="fms_menu_masala"||selection==="fms_menu_garments"){
+    shopState={step:"catalog",division:selection==="fms_menu_masala"?"masala":"garments",page:0,cart:[]};
+    await sendFmsProducts(env,value,conversationId,shopState);return;
+  }
+  if(selection==="fms_menu_orders"){
+    await saveFmsSession(env,conversationId,{step:"lookup_order",division:shopState.division||"masala",cart:[]});
+    await sendWhatsAppText(env,value.from,"உங்கள் FMStore Order Reference Number-ஐ அனுப்புங்கள். Order மற்றும் payment நிலையைச் சரிபார்க்கிறோம்.",conversationId,"FM ANU NOOR");return;
+  }
+  if(selection==="fms_menu_support"){
+    await env.DB.prepare("INSERT INTO fms_whatsapp_enquiries(id,conversation_id,customer_phone,category,message) VALUES(?,?,?,?,?)").bind(id("fqe"),conversationId,String(value.from||""),"support","Customer requested FMStore support").run();
+    await sendWhatsAppText(env,value.from,"FM ANU NOOR Customer Support-க்கு வரவேற்கிறோம்! உங்கள் கேள்வியை அனுப்புங்கள். எங்கள் குழு உதவும்.",conversationId,"FM ANU NOOR");return;
+  }
+
   // Reliable invoice lookup: parse the reference before interpreting a message as a customer name.
   const refMatch=body.toUpperCase().match(/FMS-\d{8}-[A-Z0-9]{6}/);
   const invoiceIntent=/(invoice|pdf|receipt|bill|ரசீது|இன்வாய்ஸ்|பில்|பணம் செலுத்திய|order status|payment status|என் ஆர்டர்)/i.test(body);
