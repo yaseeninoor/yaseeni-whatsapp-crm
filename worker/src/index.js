@@ -360,8 +360,18 @@ async function runAutoReply(env, value, conversationId) {
     shopState.step="cart";delete shopState.selectedProductId;delete shopState.selectedWeightGrams;await sendFmsCart(env,value,conversationId,shopState);return;
   }
   if(selection==="fms_menu_orders"){
-    await sendWhatsAppText(env,value.from,"உங்கள் FMStore Order Reference Number-ஐ அனுப்புங்கள். Order மற்றும் payment நிலையைச் சரிபார்க்க உதவுகிறோம்.",conversationId,"FMStore");
+    await saveFmsSession(env,conversationId,{step:"lookup_order",division:shopState.division||"masala",cart:[]});
+    await sendWhatsAppText(env,value.from,"உங்கள் FMStore Order Reference Number-ஐ அனுப்புங்கள். Order மற்றும் payment நிலையைச் சரிபார்க்கிறோம்.",conversationId,"FMStore");
     return;
+  }
+  if(shopState.step==="lookup_order"&&!selection&&body){
+    const ref=body.trim().toUpperCase();
+    const order=await env.DB.prepare("SELECT reference,customer_name,customer_phone,total_paise,status,payment_status,created_at FROM fms_orders WHERE reference=?").bind(ref).first();
+    if(!order||String(order.customer_phone).replace(/\\D/g,"")!==String(value.from||"").replace(/\\D/g,"")){
+      await sendWhatsAppText(env,value.from,"இந்த Reference Number-க்கு உங்கள் WhatsApp எண்ணில் Order கிடைக்கவில்லை. Reference-ஐ சரிபார்த்து மீண்டும் அனுப்புங்கள் அல்லது FMStore குழுவைத் தொடர்புகொள்ளுங்கள்.",conversationId,"FMStore");return;
+    }
+    await env.DB.prepare("DELETE FROM fms_whatsapp_sessions WHERE conversation_id=?").bind(conversationId).run();
+    await sendWhatsAppText(env,value.from,"📦 FMStore Order Status\\nReference: "+order.reference+"\\nOrder: "+order.status+"\\nPayment: "+order.payment_status+"\\nTotal: ₹"+(order.total_paise/100).toFixed(2)+"\\nDate: "+order.created_at+(order.payment_status==="paid"?"\\nஉங்கள் கட்டணம் பெறப்பட்டுள்ளது.":"\\nPayment இன்னும் உறுதி செய்யப்படவில்லை."),conversationId,"FMStore");return;
   }
   if(selection==="fms_menu_support"){
     await env.DB.prepare("INSERT INTO fms_whatsapp_enquiries(id,conversation_id,customer_phone,category,message) VALUES(?,?,?,?,?)").bind(id("fqe"),conversationId,String(value.from||""),"support","Customer requested FMStore support").run();
