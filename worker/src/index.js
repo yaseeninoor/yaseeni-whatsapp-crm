@@ -34,9 +34,34 @@ async function ensureCrmFeatures(env) {
     env.DB.prepare("CREATE TABLE IF NOT EXISTS followup_reminders (id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL, admin_username TEXT NOT NULL, note TEXT NOT NULL, due_at TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', created_at TEXT NOT NULL DEFAULT (datetime('now')), completed_at TEXT)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS crm_notifications (id TEXT PRIMARY KEY, title TEXT NOT NULL, body TEXT NOT NULL, sender_name TEXT, sender_phone TEXT, conversation_id TEXT, business TEXT NOT NULL DEFAULT 'WhatsApp', created_at TEXT NOT NULL DEFAULT (datetime('now')), read_at TEXT)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS push_subscriptions (id TEXT PRIMARY KEY, admin_username TEXT NOT NULL, endpoint TEXT NOT NULL UNIQUE, p256dh TEXT NOT NULL, auth TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')))"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS crm_payments (id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL, reference_id TEXT NOT NULL UNIQUE, payment_link_id TEXT UNIQUE, short_url TEXT, amount_paise INTEGER NOT NULL, currency TEXT NOT NULL DEFAULT 'INR', description TEXT, status TEXT NOT NULL DEFAULT 'created', customer_phone TEXT, razorpay_payload TEXT, created_by TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL DEFAULT (datetime('now')))"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS anunoor_products (id TEXT PRIMARY KEY, sku TEXT UNIQUE, name TEXT NOT NULL, category TEXT NOT NULL, brand TEXT, gender TEXT NOT NULL DEFAULT 'Unisex', size TEXT NOT NULL, color TEXT, quantity INTEGER NOT NULL DEFAULT 0, cost_paise INTEGER NOT NULL DEFAULT 0, price_paise INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL DEFAULT (datetime('now')))"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS anunoor_stock_movements (id TEXT PRIMARY KEY, product_id TEXT NOT NULL, movement_type TEXT NOT NULL, quantity INTEGER NOT NULL, note TEXT, created_by TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')))"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS crm_invoices (id TEXT PRIMARY KEY, invoice_number TEXT NOT NULL UNIQUE, conversation_id TEXT NOT NULL, customer_name TEXT NOT NULL, customer_phone TEXT, business_name TEXT NOT NULL, currency TEXT NOT NULL DEFAULT 'INR', subtotal_paise INTEGER NOT NULL, tax_paise INTEGER NOT NULL DEFAULT 0, total_paise INTEGER NOT NULL, invoice_json TEXT NOT NULL, pdf_base64 TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'issued', created_by TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')))"),
   ]);
 }
 
+function hex(bytes){return Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,"0")).join("");}
+function makeInvoicePdf(lines){
+  const clean=v=>String(v??"").normalize("NFKD").replace(/[^\x20-\x7E]/g,"?").replace(/\\/g,"\\\\").replace(/\(/g,"\\(").replace(/\)/g,"\\)");
+  const commands=["BT","/F1 18 Tf","50 790 Td","("+clean(lines[0])+") Tj","/F1 10 Tf"];
+  for(const line of lines.slice(1)){commands.push("0 -22 Td","("+clean(line).slice(0,110)+") Tj")}
+  commands.push("ET");
+  const stream=commands.join("\n");
+  const objs=[
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    "<< /Length "+stream.length+" >>\nstream\n"+stream+"\nendstream"
+  ];
+  let pdf="%PDF-1.4\n",offsets=[0];
+  for(let i=0;i<objs.length;i++){offsets.push(pdf.length);pdf+=(i+1)+" 0 obj\n"+objs[i]+"\nendobj\n"}
+  const xref=pdf.length;pdf+="xref\n0 "+(objs.length+1)+"\n0000000000 65535 f \n";
+  for(const off of offsets.slice(1))pdf+=String(off).padStart(10,"0")+" 00000 n \n";
+  pdf+="trailer\n<< /Size "+(objs.length+1)+" /Root 1 0 R >>\nstartxref\n"+xref+"\n%%EOF";
+  return btoa(unescape(encodeURIComponent(pdf)));
+}
 async function passwordHash(password, salt) {
   const material = await crypto.subtle.importKey("raw", enc.encode(password), "PBKDF2", false, ["deriveBits"]);
   const bits = await crypto.subtle.deriveBits({ name:"PBKDF2", salt, iterations:100000, hash:"SHA-256" }, material, 256);
@@ -347,6 +372,21 @@ async function saveIncomingMessage(env, value) {
 }
 async function handle(request,env) {
   const url=new URL(request.url), path=url.pathname;
+  if(request.method==="POST"&&path==="/api/razorpay/webhook"){
+    const raw=await request.text(),signature=request.headers.get("x-razorpay-signature")||"",secret=String(env.RAZORPAY_WEBHOOK_SECRET||"").trim();
+    if(!secret||!signature)return new Response("Invalid signature",{status:401});
+    const key=await crypto.subtle.importKey("raw",enc.encode(secret),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
+    const expected=hex(await crypto.subtle.sign("HMAC",key,enc.encode(raw)));
+    if(signature.length!==expected.length)return new Response("Invalid signature",{status:401});
+    let mismatch=0;for(let i=0;i<signature.length;i++)mismatch|=signature.charCodeAt(i)^expected.charCodeAt(i);
+    if(mismatch)return new Response("Invalid signature",{status:401});
+    let event;try{event=JSON.parse(raw)}catch{return new Response("Invalid JSON",{status:400})}
+    await ensureCrmFeatures(env);
+    const name=String(event.event||""),entity=event.payload?.payment_link?.entity||{},ref=String(entity.reference_id||"");
+    const status={"payment_link.paid":"paid","payment_link.partially_paid":"partially_paid","payment_link.expired":"expired","payment_link.cancelled":"cancelled"}[name];
+    if(ref&&status)await env.DB.prepare("UPDATE crm_payments SET status=?,razorpay_payload=?,updated_at=datetime('now') WHERE reference_id=?").bind(status,raw,ref).run();
+    return new Response("EVENT_RECEIVED",{status:200});
+  }
   if(request.method==="GET"&&path==="/webhook"){
     const mode=url.searchParams.get("hub.mode")||"";
     const suppliedToken=(url.searchParams.get("hub.verify_token")||"").trim();
@@ -438,6 +478,107 @@ async function handle(request,env) {
     const session=await readSession(request,env);
     if(!session)return json({error:"Unauthorized"},401);
     await ensureCrmFeatures(env);
+    if(request.method==="POST"&&/^\/api\/conversations\/[^/]+\/payment-link$/.test(path)){
+      if(!env.RAZORPAY_KEY_ID||!env.RAZORPAY_KEY_SECRET)return json({error:"Razorpay API keys are not configured."},503);
+      const match=path.match(/^\/api\/conversations\/([^/]+)\/payment-link$/),conversationId=decodeURIComponent(match[1]);
+      let data;try{data=await request.json()}catch{return json({error:"Invalid JSON"},400)}
+      const amount=Number(data.amount),description=String(data.description||"Payment").trim().slice(0,180);
+      if(!Number.isFinite(amount)||amount<=0||amount>10000000||Math.round(amount*100)!==amount*100)return json({error:"Enter a valid INR amount with up to 2 decimals."},400);
+      const customer=await env.DB.prepare("SELECT p.wa_id,p.phone,p.name FROM conversations c JOIN contacts p ON p.id=c.contact_id WHERE c.id=?").bind(conversationId).first();
+      if(!customer?.wa_id)return json({error:"Conversation or WhatsApp recipient not found."},404);
+      const amountPaise=Math.round(amount*100),reference="crm"+crypto.randomUUID().replaceAll("-","").slice(0,30);
+      const auth=btoa(String(env.RAZORPAY_KEY_ID)+":"+String(env.RAZORPAY_KEY_SECRET));
+      const payload={amount:amountPaise,currency:"INR",accept_partial:false,reference_id:reference,description,customer:{name:String(customer.name||"Customer").slice(0,80),contact:String(customer.phone||customer.wa_id).replace(/[^0-9+]/g,"")},notify:{sms:false,email:false},reminder_enable:false};
+      const response=await fetch("https://api.razorpay.com/v1/payment_links",{method:"POST",headers:{authorization:"Basic "+auth,"content-type":"application/json"},body:JSON.stringify(payload)});
+      const result=await response.json().catch(()=>({}));
+      if(!response.ok||!result.short_url)return json({error:result.error?.description||"Razorpay could not create the link."},502);
+      const paymentId=id("pay");
+      await env.DB.prepare("INSERT INTO crm_payments(id,conversation_id,reference_id,payment_link_id,short_url,amount_paise,currency,description,status,customer_phone,razorpay_payload,created_by) VALUES(?,?,?,?,?,?,?,?,'created',?,?,?)").bind(paymentId,conversationId,reference,String(result.id),String(result.short_url),amountPaise,"INR",description,String(customer.phone||customer.wa_id),JSON.stringify(result),session.sub).run();
+      try{await sendWhatsAppText(env,customer.wa_id,"Payment Request\n"+description+"\nAmount: ₹"+amount.toFixed(2)+"\nPay securely: "+result.short_url,conversationId,session.sub)}
+      catch(error){return json({ok:true,paymentId,shortUrl:result.short_url,warning:"Link created; WhatsApp send failed. Share the link manually."})}
+      return json({ok:true,paymentId,shortUrl:result.short_url,amount});
+    }
+    if(request.method==="GET"&&path==="/api/payments"){
+      const {results}=await env.DB.prepare("SELECT id,conversation_id,short_url,amount_paise,currency,description,status,customer_phone,created_at FROM crm_payments ORDER BY created_at DESC LIMIT 100").all();
+      return json({payments:results||[]});
+    }
+    if(path==="/api/anunoor/products"&&request.method==="GET"){
+      const {results}=await env.DB.prepare("SELECT id,sku,name,category,brand,gender,size,color,quantity,cost_paise,price_paise FROM anunoor_products ORDER BY category,name,size").all();
+      return json({products:results||[]});
+    }
+    if(path==="/api/anunoor/products"&&request.method==="POST"){
+      let data;try{data=await request.json()}catch{return json({error:"Invalid JSON"},400)}
+      const name=String(data.name||"").trim().slice(0,120),category=String(data.category||"").trim().slice(0,60),size=String(data.size||"").trim().slice(0,20);
+      const quantity=Number(data.quantity??0),price=Number(data.price??0),cost=Number(data.cost??0);
+      if(!name||!category||!size||!Number.isInteger(quantity)||quantity<0||!Number.isFinite(price)||price<0||!Number.isFinite(cost)||cost<0)return json({error:"Enter product, category, size, valid stock and INR prices."},400);
+      const productId=id("anu"),sku=String(data.sku||("ANU-"+crypto.randomUUID().slice(0,8).toUpperCase())).trim().slice(0,40);
+      try{
+        await env.DB.prepare("INSERT INTO anunoor_products(id,sku,name,category,brand,gender,size,color,quantity,cost_paise,price_paise) VALUES(?,?,?,?,?,?,?,?,?,?,?)")
+          .bind(productId,sku,name,category,String(data.brand||"").trim().slice(0,80),String(data.gender||"Unisex").slice(0,20),size,String(data.color||"").trim().slice(0,40),quantity,Math.round(cost*100),Math.round(price*100)).run();
+        if(quantity>0)await env.DB.prepare("INSERT INTO anunoor_stock_movements(id,product_id,movement_type,quantity,note,created_by) VALUES(?,?,'opening',?,'Opening stock',?)").bind(id("stk"),productId,quantity,session.sub).run();
+      }catch(error){return json({error:String(error?.message||"Could not save product")},409)}
+      return json({ok:true,id:productId,sku});
+    }
+    if(/^\/api\/anunoor\/products\/[^/]+\/stock$/.test(path)&&request.method==="POST"){
+      let data;try{data=await request.json()}catch{return json({error:"Invalid JSON"},400)}
+      const productId=decodeURIComponent(path.split("/")[4]),quantity=Number(data.quantity),type=String(data.type||"add"),note=String(data.note||"").trim().slice(0,160);
+      if(!Number.isInteger(quantity)||quantity<=0||!["add","remove"].includes(type))return json({error:"Enter valid stock quantity."},400);
+      const product=await env.DB.prepare("SELECT quantity FROM anunoor_products WHERE id=?").bind(productId).first();
+      if(!product)return json({error:"Product not found."},404);
+      const next=type==="add"?Number(product.quantity)+quantity:Number(product.quantity)-quantity;
+      if(next<0)return json({error:"Stock cannot become negative."},400);
+      await env.DB.batch([
+        env.DB.prepare("UPDATE anunoor_products SET quantity=?,updated_at=datetime('now') WHERE id=?").bind(next,productId),
+        env.DB.prepare("INSERT INTO anunoor_stock_movements(id,product_id,movement_type,quantity,note,created_by) VALUES(?,?,?,?,?,?)").bind(id("stk"),productId,type,quantity,note,session.sub)
+      ]);
+      return json({ok:true,quantity:next});
+    }
+    if(request.method==="POST"&&/^\/api\/conversations\/[^/]+\/invoice$/.test(path)){
+      const match=path.match(/^\/api\/conversations\/([^/]+)\/invoice$/),conversationId=decodeURIComponent(match[1]);
+      let data;try{data=await request.json()}catch{return json({error:"Invalid JSON"},400)}
+      const business=String(data.businessName||"Yaseeni").trim().slice(0,100);
+      const items=Array.isArray(data.items)?data.items.slice(0,20):[];
+      if(!items.length)return json({error:"Add at least one invoice item."},400);
+      let subtotal=0;const normalized=[];
+      for(const item of items){
+        const description=String(item.description||"").trim().slice(0,120),qty=Number(item.quantity),rate=Number(item.rate);
+        if(!description||!Number.isFinite(qty)||qty<=0||qty>10000||!Number.isFinite(rate)||rate<0||rate>10000000)return json({error:"Check item description, quantity and rate."},400);
+        const line=Math.round(qty*rate*100);subtotal+=line;normalized.push({description,quantity:qty,rate,totalPaise:line});
+      }
+      const taxPercent=Number(data.taxPercent||0);
+      if(!Number.isFinite(taxPercent)||taxPercent<0||taxPercent>100)return json({error:"Tax percentage must be between 0 and 100."},400);
+      const tax=Math.round(subtotal*taxPercent/100),total=subtotal+tax;
+      const customer=await env.DB.prepare("SELECT p.wa_id,p.phone,p.name FROM conversations c JOIN contacts p ON p.id=c.contact_id WHERE c.id=?").bind(conversationId).first();
+      if(!customer?.wa_id)return json({error:"Conversation or WhatsApp recipient not found."},404);
+      const invoiceId=id("inv"),invoicePrefix=business.toUpperCase()==="ANUNOOR"?"ANU":"YS",invoiceNumber=invoicePrefix+"-"+new Date().toISOString().slice(0,10).replace(/-/g,"")+"-"+crypto.randomUUID().slice(0,6).toUpperCase();
+      const customerName=String(data.customerName||customer.name||"Customer").trim().slice(0,100);
+      const invoice={invoiceNumber,businessName:business,customerName,customerPhone:String(customer.phone||customer.wa_id),date:new Date().toISOString().slice(0,10),currency:"INR",items:normalized,subtotalPaise:subtotal,taxPercent,taxPaise:tax,totalPaise:total};
+      const fmt=n=>"INR "+(n/100).toFixed(2);
+      const lines=[business+" - INVOICE","Invoice No: "+invoiceNumber,"Date: "+invoice.date,"Bill To: "+customerName,"WhatsApp: "+invoice.customerPhone,"----------------------------------------------"];
+      normalized.forEach((it,i)=>lines.push((i+1)+". "+it.description+" | Qty "+it.quantity+" | Rate "+fmt(Math.round(it.rate*100))+" | "+fmt(it.totalPaise)));
+      lines.push("----------------------------------------------","Subtotal: "+fmt(subtotal),"Tax ("+taxPercent+"%): "+fmt(tax),"TOTAL: "+fmt(total),"Thank you for your business.");
+      const pdfBase64=makeInvoicePdf(lines);
+      await env.DB.prepare("INSERT INTO crm_invoices(id,invoice_number,conversation_id,customer_name,customer_phone,business_name,currency,subtotal_paise,tax_paise,total_paise,invoice_json,pdf_base64,created_by) VALUES(?,?,?,?,? ,?,'INR',?,?,?,?,?,?)")
+        .bind(invoiceId,invoiceNumber,conversationId,customerName,invoice.customerPhone,business,subtotal,tax,total,JSON.stringify(invoice),pdfBase64,session.sub).run();
+      try{
+        const binary=Uint8Array.from(atob(pdfBase64),ch=>ch.charCodeAt(0));
+        const file=new File([binary],invoiceNumber+".pdf",{type:"application/pdf"});
+        await sendWhatsAppMedia(env,customer.wa_id,conversationId,file,session.sub);
+        await sendWhatsAppText(env,customer.wa_id,"Invoice "+invoiceNumber+" has been issued. Total: "+fmt(total)+". Thank you!",conversationId,session.sub);
+      }catch(error){console.error("Invoice saved but WhatsApp delivery failed",String(error?.message||error));return json({ok:true,invoiceId,invoiceNumber,totalPaise:total,warning:"Invoice saved in CRM, but WhatsApp delivery failed. Retry or download from invoice history."})}
+      return json({ok:true,invoiceId,invoiceNumber,totalPaise:total});
+    }
+    const invoicePdfMatch=path.match(/^\/api\/invoices\/([^/]+)\/pdf$/);
+    if(request.method==="GET"&&invoicePdfMatch){
+      const row=await env.DB.prepare("SELECT invoice_number,pdf_base64 FROM crm_invoices WHERE id=?").bind(decodeURIComponent(invoicePdfMatch[1])).first();
+      if(!row)return json({error:"Invoice not found."},404);
+      const bytes=Uint8Array.from(atob(row.pdf_base64),ch=>ch.charCodeAt(0));
+      return new Response(bytes,{headers:{"content-type":"application/pdf","content-disposition":"inline; filename="+JSON.stringify(row.invoice_number+".pdf"),"cache-control":"private, no-store"}});
+    }
+    if(request.method==="GET"&&path==="/api/invoices"){
+      const {results}=await env.DB.prepare("SELECT id,invoice_number,conversation_id,customer_name,customer_phone,business_name,total_paise,status,created_at FROM crm_invoices ORDER BY created_at DESC LIMIT 100").all();
+      return json({invoices:results||[]});
+    }
     const awniyyaStatusMatch=path.match(/^\/api\/awniyya\/enquiries\/([^/]+)$/);
     if(awniyyaStatusMatch&&request.method==="PATCH"){
       let data;try{data=await request.json()}catch{return json({error:"Invalid JSON"},400)}
