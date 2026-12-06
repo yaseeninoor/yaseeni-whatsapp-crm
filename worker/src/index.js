@@ -34,6 +34,7 @@ async function ensureCrmFeatures(env) {
     env.DB.prepare("CREATE TABLE IF NOT EXISTS quick_replies (id TEXT PRIMARY KEY, title TEXT NOT NULL, body TEXT NOT NULL, created_by TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')) )"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS followup_reminders (id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL, admin_username TEXT NOT NULL, note TEXT NOT NULL, due_at TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', created_at TEXT NOT NULL DEFAULT (datetime('now')), completed_at TEXT)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS crm_notifications (id TEXT PRIMARY KEY, title TEXT NOT NULL, body TEXT NOT NULL, sender_name TEXT, sender_phone TEXT, conversation_id TEXT, business TEXT NOT NULL DEFAULT 'WhatsApp', created_at TEXT NOT NULL DEFAULT (datetime('now')), read_at TEXT)"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS fms_whatsapp_sessions (conversation_id TEXT PRIMARY KEY, state_json TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT (datetime('now')))"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS push_subscriptions (id TEXT PRIMARY KEY, admin_username TEXT NOT NULL, endpoint TEXT NOT NULL UNIQUE, p256dh TEXT NOT NULL, auth TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')))"),
   ]);
 }
