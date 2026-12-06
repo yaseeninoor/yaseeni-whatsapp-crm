@@ -87,9 +87,13 @@ async function getOrder(env,idOrRef){
 }
 async function invoiceLines(env,order){
  const {results}=await env.DB.prepare("SELECT product_name,sku,unit,quantity,weight_grams,unit_price_paise,line_total_paise FROM fms_order_items WHERE order_id=? ORDER BY rowid").bind(order.id).all();
- const lines=["PROVISIONAL INVOICE","Invoice: "+(order.invoice_number||order.reference),"Order reference: "+order.reference,"Date: "+order.created_at,"Payment status: "+String(order.payment_status).toUpperCase(),"Customer: "+order.customer_name,"Phone: "+order.customer_phone,"Address: "+(order.customer_address||"-"),"Division: "+order.division.toUpperCase(),"GSTIN: Pending GST registration","---","ITEMS"];
- for(const item of results)lines.push("ITEM|"+item.product_name+" ["+(item.sku||"-")+"]|"+rupees(item.unit_price_paise)+" per "+item.weight_grams+" g|"+item.quantity+" x "+item.weight_grams+" g|"+rupees(item.line_total_paise));
- lines.push("---","Subtotal: "+rupees(order.subtotal_paise),"CGST: INR 0.00 (not charged)","SGST: INR 0.00 (not charged)","IGST: INR 0.00 (not charged)","Tax: INR 0.00","TOTAL: "+rupees(order.total_paise),"GST note: GST registration is applied for and GST is not charged on this receipt.","Payment reference: "+(order.razorpay_payment_id||"Pending"));
+ const lines=["PROVISIONAL TAX INVOICE / ORDER RECEIPT","Invoice No: "+(order.invoice_number||order.reference),"Unique Order Reference: "+order.reference,"Invoice Date: "+order.created_at,"Payment Status: "+String(order.payment_status).toUpperCase(),"Customer Name: "+order.customer_name,"WhatsApp: "+order.customer_phone,"Delivery Address: "+(order.customer_address||"-"),"Product Division: "+order.division.toUpperCase(),"GSTIN: Applied for – GSTIN pending","---","ITEMS"];
+ for(const item of results){
+  const grams=Number(item.weight_grams||0)*Number(item.quantity||0);
+  const ratePerKg=grams>0?Math.round(Number(item.line_total_paise)*1000/grams):0;
+  lines.push("ITEM|"+item.product_name+" ["+(item.sku||"-")+"]|₹"+(ratePerKg/100).toFixed(2)+" / kg|"+item.quantity+" pack(s) · "+item.weight_grams+" g each · "+grams+" g total|"+rupees(item.line_total_paise));
+ }
+ lines.push("---","Gross value: "+rupees(order.subtotal_paise),"CGST: ₹0.00","SGST: ₹0.00","IGST: ₹0.00","GST charged: ₹0.00","GRAND TOTAL: "+rupees(order.total_paise),"Tax note: GSTIN application pending; GST has not been charged on this test receipt. Do not treat this receipt as a GST tax invoice until GST registration is active.","Payment reference: "+(order.razorpay_payment_id||"Pending"));
  return {items:results,lines};
 }
 async function sendWhatsAppText(env,phone,text){
@@ -112,7 +116,7 @@ export async function sendFmsInvoiceToWhatsAppByReference(env, phone, reference,
  await init(env);
  const order=await env.DB.prepare("SELECT * FROM fms_orders WHERE reference=?").bind(String(reference||"").trim().toUpperCase()).first();
  if(!order)return {ok:false,reason:"not_found"};
- const normalise=s=>String(s||"").normalize("NFKC").toLocaleLowerCase().replace(/[^\\p{L}\\p{N}]/gu,"");
+ const normalise=s=>String(s||"").normalize("NFKC").toLocaleLowerCase().replace(/[^\p{L}\p{N}]/gu,"");
  if(normalise(order.customer_phone)!==normalise(String(phone||"").replace(/\\D/g,"")))return {ok:false,reason:"not_found"};
  if(normalise(order.customer_name)!==normalise(customerName))return {ok:false,reason:"name_mismatch"};
  const {lines}=await invoiceLines(env,order);
