@@ -481,24 +481,44 @@ $("aiToggle").onclick=async()=>{try{const enabled=$("aiToggle").dataset.enabled!
 $("teachAi").onclick=async()=>{const title=$("knowledgeTitle").value.trim(),content=$("knowledgeContent").value.trim();if(!title||!content){showError("aiError","Enter both a topic and training information.");return}const b=$("teachAi");b.disabled=true;try{await api("/api/ai/knowledge",{title,content});$("knowledgeTitle").value="";$("knowledgeContent").value="";showError("aiError","Training information saved.");await loadAiAgent()}catch(e){showError("aiError",e.message)}finally{b.disabled=false}};
 async function loadFmsStore(){
  const host=$("workspace");host.replaceChildren();
- const header=el("div","top"),title=el("h2","","FMStore · Orders & Products"),refreshBtn=el("button","secondary small","Refresh");
- refreshBtn.type="button";refreshBtn.onclick=()=>loadFmsStore().catch(e=>host.append(el("p","error",e.message)));
- header.append(title,refreshBtn);host.append(header);
- const note=el("p","muted","FMStore data is stored in its own fms_products, fms_orders and fms_order_items tables in the connected D1 database. Awniyya travel enquiries are not shown here.");
- host.append(note);
- try{
-  const [ordersData,productsData]=await Promise.all([api("/api/fms/orders"),api("/api/fms/products")]);
-  const orders=ordersData.orders||[],products=productsData.products||[];
-  const stats=el("div","stats");
-  [["Products",products.length],["Orders",orders.length],["Paid",orders.filter(x=>x.payment_status==="paid").length],["Pending payment",orders.filter(x=>x.payment_status!=="paid").length]].forEach(([k,v])=>{const card=el("div","stat");card.append(el("small","",k),el("strong","",String(v)));stats.append(card)});
-  host.append(stats);
-  const ptitle=el("h3","","Product catalogue");host.append(ptitle);
-  if(!products.length)host.append(el("p","muted","No FMStore products yet."));
-  products.forEach(p=>{const card=el("div","admin"),top=el("div","top");top.append(el("strong","",p.name),el("span","pill",p.division));card.append(top,el("p","muted","SKU: "+(p.sku||"—")+" · Price: INR "+(Number(p.price_paise||0)/100).toFixed(2)+" · Stock: "+(p.stock_qty??0)));host.append(card)});
-  host.append(el("h3","","Recent orders"));
-  if(!orders.length)host.append(el("p","muted","No FMStore orders received yet."));
-  orders.forEach(o=>{const card=el("div","admin"),top=el("div","top");top.append(el("strong","",o.reference),el("span","pill",o.payment_status||o.status));card.append(top,el("p","","Customer: "+o.customer_name+" · "+o.customer_phone),el("p","muted","Division: "+o.division+" · Total: INR "+(Number(o.total_paise||0)/100).toFixed(2)+" · "+o.created_at));const actions=el("div","admin-actions");const invoice=el("a","secondary small","View invoice");invoice.href="/api/fms/orders/"+encodeURIComponent(o.id)+"/invoice";invoice.target="_blank";invoice.rel="noopener";actions.append(invoice);const send=el("button","secondary small","Send invoice WhatsApp");send.type="button";send.onclick=async()=>{send.disabled=true;try{await api("/api/fms/orders/"+encodeURIComponent(o.id)+"/send-invoice",{},"POST");alert("Invoice sent to customer WhatsApp.")}catch(e){alert(e.message)}finally{send.disabled=false}};actions.append(send);card.append(actions);host.append(card)});
- }catch(e){host.append(el("p","error",e.message))}
+ const header=el("div","top"),title=el("h2","","FM ANU NOOR · Invoice & Order Register"),refreshBtn=el("button","secondary small","Refresh");
+ refreshBtn.type="button";refreshBtn.onclick=()=>loadFmsStore();header.append(title,refreshBtn);host.append(header);
+ host.append(el("p","muted","Permanent FMStore invoice register. All WhatsApp and website orders are saved in the connected Cloudflare D1 database. Records are not deleted from this screen."));
+ const tools=el("div","admin-actions"),search=el("input",""),payment=el("select","");
+ search.placeholder="Search invoice / reference / customer / WhatsApp";
+ [["","All payment statuses"],["paid","Paid"],["unpaid","Unpaid"],["pending","Pending"]].forEach(([v,l])=>{const o=document.createElement("option");o.value=v;o.textContent=l;payment.append(o)});
+ const find=el("button","","Search"),exportBtn=el("button","secondary","Export CSV");tools.append(search,payment,find,exportBtn);host.append(tools);
+ const stats=el("div","stats"),results=el("div","crm-panel");host.append(stats,results);
+ let rows=[];
+ const csvCell=v=>'"'+String(v??"").replace(/"/g,'""')+'"';
+ async function load(){
+  results.replaceChildren(el("p","muted","Loading saved invoices…"));
+  try{
+   const params=new URLSearchParams({search:search.value.trim(),limit:"500",offset:"0"});
+   if(payment.value)params.set("payment",payment.value);
+   const [od,pd]=await Promise.all([api("/api/fms/orders?"+params.toString()),api("/api/fms/products")]);
+   rows=od.orders||[];const products=pd.products||[];stats.replaceChildren();
+   [["Products",products.length],["All invoices",od.total??rows.length],["Paid",rows.filter(x=>x.payment_status==="paid").length],["Unpaid / pending",rows.filter(x=>x.payment_status!=="paid").length]].forEach(([k,v])=>{const c=el("div","stat");c.append(el("small","",k),el("strong","",String(v)));stats.append(c)});
+   results.replaceChildren(el("h3","","Saved invoices ("+rows.length+" shown of "+(od.total??rows.length)+")"));
+   if(!rows.length)results.append(el("p","muted","No matching invoices found. New WhatsApp and website orders will appear here automatically."));
+   rows.forEach(o=>{
+    const card=el("div","admin"),top=el("div","top");
+    top.append(el("strong","",o.invoice_number||o.reference),el("span","pill",(o.payment_status||"unpaid").toUpperCase()));
+    card.append(top,el("p","","Order Ref: "+o.reference),el("p","","Customer: "+o.customer_name+" · WhatsApp: "+o.customer_phone),el("p","muted","Date: "+o.created_at+" · "+String(o.division||"").toUpperCase()+" · Gross total: ₹"+(Number(o.total_paise||0)/100).toFixed(2)),el("p","muted","Order status: "+o.status+" · Source: "+(o.source||"WhatsApp / website")));
+    const detail=el("div","crm-panel");detail.hidden=true;card.append(detail);
+    const actions=el("div","admin-actions"),view=el("button","secondary small","Items & payment details"),invoice=el("a","secondary small","Download PDF"),send=el("button","secondary small","Send PDF on WhatsApp");
+    view.type="button";view.onclick=async()=>{detail.hidden=!detail.hidden;if(detail.dataset.loaded==="1")return;detail.replaceChildren(el("p","muted","Loading order details…"));try{const d=await api("/api/fms/orders/"+encodeURIComponent(o.id));detail.replaceChildren(el("h4","","Purchased items"));(d.items||[]).forEach(it=>detail.append(el("p","",it.product_name+" · "+it.weight_grams+" g × "+it.quantity+" · ₹"+(Number(it.line_total_paise||0)/100).toFixed(2))));detail.append(el("hr"),el("p","","Subtotal: ₹"+(Number(o.subtotal_paise||0)/100).toFixed(2)),el("p","","Payment: "+String(o.payment_status||"unpaid").toUpperCase()),el("p","","Razorpay payment ID: "+(o.razorpay_payment_id||"Not received")),el("p","","Delivery address: "+(o.customer_address||"Not entered")));detail.dataset.loaded="1"}catch(e){detail.replaceChildren(el("p","error",e.message))}};
+    invoice.href="/api/fms/orders/"+encodeURIComponent(o.id)+"/invoice";invoice.target="_blank";invoice.rel="noopener";
+    send.type="button";send.onclick=async()=>{send.disabled=true;try{await api("/api/fms/orders/"+encodeURIComponent(o.id)+"/send-invoice",{},"POST");alert("PDF invoice sent to customer WhatsApp.")}catch(e){alert(e.message)}finally{send.disabled=false}};
+    actions.append(view,invoice,send);card.append(actions);results.append(card);
+   });
+   results.append(el("h3","","Product catalogue"));
+   products.forEach(p=>results.append(el("p","muted",p.name+" · "+p.sku+" · ₹"+(Number(p.price_paise||0)/100).toFixed(2)+" · "+(Number(p.price_ready)?"Price active":"Price pending"))));
+  }catch(e){results.replaceChildren(el("p","error",e.message))}
+ }
+ find.onclick=load;search.addEventListener("keydown",e=>{if(e.key==="Enter")load()});payment.onchange=load;
+ exportBtn.onclick=()=>{const header=["Invoice number","Order reference","Date","Customer","WhatsApp","Address","Division","Subtotal INR","Gross total INR","Order status","Payment status","Payment ID","Source"];const data=rows.map(o=>[o.invoice_number||o.reference,o.reference,o.created_at,o.customer_name,o.customer_phone,o.customer_address,o.division,(Number(o.subtotal_paise||0)/100).toFixed(2),(Number(o.total_paise||0)/100).toFixed(2),o.status,o.payment_status,o.razorpay_payment_id,o.source]);const csv=[header,...data].map(r=>r.map(csvCell).join(",")).join("\r\n");const blob=new Blob(["\uFEFF"+csv],{type:"text/csv;charset=utf-8"}),url=URL.createObjectURL(blob),a=el("a","");a.href=url;a.download="FM-ANU-NOOR-Invoice-Register.csv";a.click();URL.revokeObjectURL(url)};
+ await load();
 }
 async function loadAwniyyaEnquiries(){
  const host=$("workspace");host.replaceChildren();
