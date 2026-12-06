@@ -63,3 +63,35 @@ npx wrangler dev
 ## License
 
 This project is independently configured for Yaseeni WhatsApp CRM. Review third-party licenses before copying upstream WACRM source.
+
+
+## FMStore sample commerce workflow
+
+The FMS sample storefront is available at `/fms-store.html` and uses the existing Worker `yaseenis-whatsapp-ai` and existing D1 binding `DB`. It does not create a second Worker or replace the existing CRM database.
+
+### Sample features
+- Separate Masala & Spices and Garments catalogues (demo products/prices only).
+- Customer checkout form and automatic unique order reference (`FMS-YYYYMMDD-XXXXXX`).
+- Razorpay order creation and Checkout integration in INR.
+- Server-side checkout signature validation plus a Razorpay payment-status API check.
+- Razorpay webhook endpoint: `POST /api/fms/razorpay/webhook`.
+- PDF invoice endpoint: `GET /api/fms/orders/{orderId}/invoice`.
+- On verified payment, sends a WhatsApp payment confirmation and attempts to deliver the generated PDF invoice as a WhatsApp document.
+- Admin order list API: `GET /api/fms/orders`.
+
+### Required Cloudflare Worker secrets
+Set these under the existing Worker settings (never commit them):
+- `RAZORPAY_KEY_ID`
+- `RAZORPAY_KEY_SECRET`
+- `RAZORPAY_WEBHOOK_SECRET`
+- Existing WhatsApp credentials: `META_ACCESS_TOKEN`, `META_PHONE_NUMBER_ID`, `META_GRAPH_VERSION` (or the existing `WHATSAPP_ACCESS_TOKEN` and `WHATSAPP_PHONE_NUMBER_ID` aliases).
+
+In Razorpay Dashboard, configure the webhook URL as `https://wa.yaseenis.com/api/fms/razorpay/webhook` (or the actual existing Worker public URL) and subscribe to `payment.captured` and `order.paid`. Use the same webhook secret in the Worker secret `RAZORPAY_WEBHOOK_SECRET`.
+
+### GitHub Actions deployment
+The workflow `.github/workflows/deploy-fms-commerce.yml` deploys the existing `worker/wrangler.toml` configuration on pushes to `main`. Add GitHub Actions repository secrets:
+- `CLOUDFLARE_API_TOKEN` (Workers Scripts: Edit permission for the correct account)
+- `CLOUDFLARE_ACCOUNT_ID`
+
+### Important before live orders
+The seeded catalogue is illustrative only. Confirm actual prices, pack sizes, garment sizes/colours, stock, shipping charges, tax/GST registration details, return policy and invoice fields before accepting live orders. The current sample invoice is a basic PDF receipt and does not calculate GST or shipping. Add the final legally required invoice details before production use. Payment and WhatsApp delivery require valid secrets and successful external account configuration. Never share secret values in chat or commit them to GitHub.
