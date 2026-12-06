@@ -399,7 +399,16 @@ async function loadThread(id,name,insideRefresh=false){
  try{const qd=await api("/api/quick-replies");(qd.quickReplies||[]).forEach(q=>{const o=document.createElement("option");o.value=q.body;o.textContent=q.title;quick.append(o)})}catch{}
  quick.onchange=()=>{if(quick.value){input.value+=(input.value?"\n":"")+quick.value;input.focus();quick.value=""}};
  const saveQuick=el("button","secondary small","+ Quick reply");saveQuick.type="button";saveQuick.onclick=async()=>{const title=prompt("Quick reply title");if(!title)return;const body=prompt("Reply message");if(!body)return;try{await api("/api/quick-replies",{title,body});alert("Quick reply saved");}catch(e){alert(e.message)}};
- toolsBar.append(quick,saveQuick);pane.append(toolsBar);
+
+ const paymentBtn=el("button","secondary small","💳 Create payment link");paymentBtn.type="button";paymentBtn.onclick=async()=>{
+  const amountText=prompt("Payment amount in INR (example: 250.00)");if(amountText===null)return;
+  const amount=Number(amountText.trim());if(!Number.isFinite(amount)||amount<=0||Math.round(amount*100)!==amount*100){alert("Enter a valid amount with up to 2 decimals.");return}
+  const description=prompt("Payment description","Yaseeni / Awniyya service payment");if(description===null)return;
+  if(!confirm("LIVE MODE: Create a real Razorpay payment link for ₹"+amount.toFixed(2)+" and send it to this WhatsApp customer?"))return;
+  paymentBtn.disabled=true;paymentBtn.textContent="Creating…";
+  try{const result=await api("/api/conversations/"+encodeURIComponent(id)+"/payment-link",{amount,description});if(result.shortUrl){try{await navigator.clipboard.writeText(result.shortUrl)}catch{}alert("Payment link created.\\n"+result.shortUrl+(result.warning?"\\n"+result.warning:""))}}catch(e){alert("Payment link failed: "+e.message)}finally{paymentBtn.disabled=false;paymentBtn.textContent="💳 Create payment link"}
+ };
+ toolsBar.append(quick,saveQuick,paymentBtn);pane.append(toolsBar);
  const crmPanel=el("div","crm-panel");
  try{
   const md=await api("/api/conversations/"+encodeURIComponent(id)+"/meta");
