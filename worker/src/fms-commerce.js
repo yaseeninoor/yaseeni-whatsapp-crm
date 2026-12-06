@@ -1,0 +1,177 @@
+const enc = new TextEncoder();
+const json = (data,status=200)=>new Response(JSON.stringify(data),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store"}});
+const uid = (p)=>p+"_"+crypto.randomUUID();
+const money = (n)=>Math.round(Number(n)*100)/100;
+async function init(env){
+ await env.DB.batch([
+  env.DB.prepare("CREATE TABLE IF NOT EXISTS fms_products(id TEXT PRIMARY KEY,division TEXT NOT NULL,name TEXT NOT NULL,sku TEXT UNIQUE,description TEXT,unit TEXT NOT NULL DEFAULT 'piece',price_paise INTEGER NOT NULL,stock_qty INTEGER NOT NULL DEFAULT 0,is_active INTEGER NOT NULL DEFAULT 1,created_at TEXT NOT NULL DEFAULT(datetime('now')))"),
+  env.DB.prepare("CREATE TABLE IF NOT EXISTS fms_orders(id TEXT PRIMARY KEY,reference TEXT NOT NULL UNIQUE,customer_name TEXT NOT NULL,customer_phone TEXT NOT NULL,customer_address TEXT,division TEXT NOT NULL,subtotal_paise INTEGER NOT NULL,total_paise INTEGER NOT NULL,currency TEXT NOT NULL DEFAULT 'INR',status TEXT NOT NULL DEFAULT 'pending_payment',payment_status TEXT NOT NULL DEFAULT 'unpaid',razorpay_order_id TEXT,razorpay_payment_id TEXT,invoice_number TEXT UNIQUE,source TEXT NOT NULL DEFAULT 'web',created_at TEXT NOT NULL DEFAULT(datetime('now')),updated_at TEXT NOT NULL DEFAULT(datetime('now')))"),
+  env.DB.prepare("CREATE TABLE IF NOT EXISTS fms_order_items(id TEXT PRIMARY KEY,order_id TEXT NOT NULL REFERENCES fms_orders(id) ON DELETE CASCADE,product_id TEXT NOT NULL,product_name TEXT NOT NULL,sku TEXT,unit TEXT NOT NULL,quantity INTEGER NOT NULL,unit_price_paise INTEGER NOT NULL,line_total_paise INTEGER NOT NULL)"),
+  env.DB.prepare("CREATE TABLE IF NOT EXISTS fms_payment_events(id TEXT PRIMARY KEY,order_id TEXT NOT NULL,event_type TEXT NOT NULL,payment_id TEXT,payload_json TEXT,created_at TEXT NOT NULL DEFAULT(datetime('now')))"),
+  env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_fms_orders_created ON fms_orders(created_at DESC)")
+ ]);
+ const count=await env.DB.prepare("SELECT COUNT(*) AS n FROM fms_products").first();
+ if(!Number(count?.n||0)){
+  const rows=[
+   ["masala","Chicken Masala","FMS-MAS-001","100 g / 500 g / 1 kg",3000,"gram pack"],
+   ["masala","Chicken Gravy Masala","FMS-MAS-002","500 g / 1 kg",18000,"gram pack"],
+   ["masala","Red Chilli Powder","FMS-MAS-003","500 g / 1 kg",37000,"gram pack"],
+   ["masala","Coriander Powder","FMS-MAS-004","1 kg",35000,"gram pack"],
+   ["masala","Fish Masala","FMS-MAS-005","100 g / 500 g / 1 kg",10000,"gram pack"],
+   ["masala","Mutton Masala","FMS-MAS-006","1 kg",30000,"gram pack"],
+   ["garments","Men's T-Shirt","FMS-GAR-001","Sizes S–XXL; colour options to be confirmed",49900,"piece"],
+   ["garments","Women's Kurti","FMS-GAR-002","Sizes and colours to be confirmed",69900,"piece"],
+   ["garments","Jeans","FMS-GAR-003","Waist sizes to be confirmed",89900,"piece"]
+  ];
+  for(const [division,name,sku,description,price,unit] of rows) await env.DB.prepare("INSERT OR IGNORE INTO fms_products(id,division,name,sku,description,price_paise,unit,stock_qty) VALUES(?,?,?,?,?,?,?,0)").bind(uid("prd"),division,name,sku,description,price,unit).run();
+ }
+}
+function refNo(){
+ const d=new Date(),date=d.getUTCFullYear()+String(d.getUTCMonth()+1).padStart(2,"0")+String(d.getUTCDate()).padStart(2,"0");
+ return "FMS-"+date+"-"+crypto.randomUUID().replaceAll("-","").slice(0,6).toUpperCase();
+}
+function rupees(p){return "INR "+(Number(p||0)/100).toFixed(2)}
+function safeText(v,max=250){return String(v??"").replace(/[<>\r\n]/g," ").trim().slice(0,max)}
+async function razorpay(path,env,body){
+ if(!env.RAZORPAY_KEY_ID||!env.RAZORPAY_KEY_SECRET)throw new Error("Razorpay is not configured. Add RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET as Worker secrets.");
+ const auth=btoa(env.RAZORPAY_KEY_ID+":"+env.RAZORPAY_KEY_SECRET);
+ const response=await fetch("https://api.razorpay.com/v1"+path,{method:"POST",headers:{"Authorization":"Basic "+auth,"Content-Type":"application/json"},body:JSON.stringify(body)});
+ const data=await response.json().catch(()=>({}));
+ if(!response.ok)throw new Error(data.error?.description||"Razorpay request failed");
+ return data;
+}
+async function hmacHex(secret,message){
+ const key=await crypto.subtle.importKey("raw",enc.encode(secret),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
+ return [...new Uint8Array(await crypto.subtle.sign("HMAC",key,enc.encode(message)))].map(x=>x.toString(16).padStart(2,"0")).join("");
+}
+function pdfEscape(s){return String(s??"").normalize("NFKD").replace(/[^\x20-\x7E]/g," ").replace(/\\/g,"\\\\").replace(/\(/g,"\\(").replace(/\)/g,"\\)").slice(0,110)}
+function makePdf(lines){
+ const cmds=["BT","/F1 16 Tf","50 790 Td","(FMStore by Anu Noor) Tj","/F1 10 Tf","0 -24 Td"];
+ for(const line of lines){cmds.push("("+pdfEscape(line)+") Tj","0 -16 Td")}
+ cmds.push("ET");
+ const stream=cmds.join("\n"),objects=[
+ "<< /Type /Catalog /Pages 2 0 R >>",
+ "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+ "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+ "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+ "<< /Length "+enc.encode(stream).length+" >>\nstream\n"+stream+"\nendstream"
+ ];
+ let out="%PDF-1.4\n",offsets=[0];
+ for(let i=0;i<objects.length;i++){offsets.push(enc.encode(out).length);out+=(i+1)+" 0 obj\n"+objects[i]+"\nendobj\n"}
+ const xref=enc.encode(out).length;out+="xref\n0 "+(objects.length+1)+"\n0000000000 65535 f \n";
+ for(let i=1;i<offsets.length;i++)out+=String(offsets[i]).padStart(10,"0")+" 00000 n \n";
+ out+="trailer\n<< /Size "+(objects.length+1)+" /Root 1 0 R >>\nstartxref\n"+xref+"\n%%EOF";
+ return enc.encode(out);
+}
+async function getOrder(env,idOrRef){
+ return env.DB.prepare("SELECT * FROM fms_orders WHERE id=? OR reference=? OR razorpay_order_id=?").bind(idOrRef,idOrRef,idOrRef).first();
+}
+async function invoiceLines(env,order){
+ const {results}=await env.DB.prepare("SELECT product_name,sku,unit,quantity,unit_price_paise,line_total_paise FROM fms_order_items WHERE order_id=? ORDER BY rowid").bind(order.id).all();
+ const lines=["TAX INVOICE / ORDER RECEIPT","Invoice: "+(order.invoice_number||order.reference),"Order reference: "+order.reference,"Date: "+order.created_at,"Customer: "+order.customer_name,"Phone: "+order.customer_phone,"Address: "+(order.customer_address||"-"),"Division: "+order.division.toUpperCase(),"----------------------------------------------"];
+ for(const item of results)lines.push(item.product_name+" ["+(item.sku||"-")+"]",String(item.quantity)+" "+item.unit+" x "+rupees(item.unit_price_paise)+" = "+rupees(item.line_total_paise));
+ lines.push("----------------------------------------------","Subtotal: "+rupees(order.subtotal_paise),"Total: "+rupees(order.total_paise),"Payment: "+String(order.payment_status).toUpperCase(),"Razorpay payment ID: "+(order.razorpay_payment_id||"Pending"),"Thank you for shopping with FMStore.");
+ return {items:results,lines};
+}
+async function sendWhatsAppText(env,phone,text){
+ const token=env.META_ACCESS_TOKEN||env.WHATSAPP_ACCESS_TOKEN,numberId=env.META_PHONE_NUMBER_ID||env.WHATSAPP_PHONE_NUMBER_ID,version=env.META_GRAPH_VERSION||"v27.0";
+ if(!token||!numberId)throw new Error("WhatsApp Cloud API secrets are not configured");
+ const r=await fetch("https://graph.facebook.com/"+version+"/"+numberId+"/messages",{method:"POST",headers:{"Authorization":"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify({messaging_product:"whatsapp",to:phone.replace(/\D/g,""),type:"text",text:{body:text}})});
+ const data=await r.json().catch(()=>({}));if(!r.ok)throw new Error(data.error?.message||"WhatsApp message failed");return data;
+}
+async function sendInvoiceWhatsApp(env,order,pdf){
+ const token=env.META_ACCESS_TOKEN||env.WHATSAPP_ACCESS_TOKEN,numberId=env.META_PHONE_NUMBER_ID||env.WHATSAPP_PHONE_NUMBER_ID,version=env.META_GRAPH_VERSION||"v27.0";
+ if(!token||!numberId)throw new Error("WhatsApp Cloud API secrets are not configured");
+ const form=new FormData();form.set("messaging_product","whatsapp");form.set("type","application/pdf");form.set("file",new Blob([pdf],{type:"application/pdf"}),"invoice-"+order.reference+".pdf");
+ const upload=await fetch("https://graph.facebook.com/"+version+"/"+numberId+"/media",{method:"POST",headers:{"Authorization":"Bearer "+token},body:form});
+ const media=await upload.json().catch(()=>({}));if(!upload.ok||!media.id)throw new Error(media.error?.message||"Invoice upload failed");
+ const sent=await fetch("https://graph.facebook.com/"+version+"/"+numberId+"/messages",{method:"POST",headers:{"Authorization":"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify({messaging_product:"whatsapp",to:order.customer_phone.replace(/\D/g,""),type:"document",document:{id:media.id,filename:"FMStore-Invoice-"+order.reference+".pdf",caption:"Your FMStore invoice. Reference: "+order.reference}})});
+ const data=await sent.json().catch(()=>({}));if(!sent.ok)throw new Error(data.error?.message||"Invoice WhatsApp delivery failed");return data;
+}
+export async function handleFmsCommerce(request,env,path,session){
+ if(!path.startsWith("/api/fms/"))return null;
+ await init(env);
+ const url=new URL(request.url);
+ if(path==="/api/fms/catalog"&&request.method==="GET"){
+  const division=url.searchParams.get("division");
+  const {results}=await env.DB.prepare("SELECT id,division,name,sku,description,unit,price_paise,stock_qty FROM fms_products WHERE is_active=1 AND (? IS NULL OR division=?) ORDER BY division,name").bind(division,division).all();
+  return json({products:results,currency:"INR",sample:true});
+ }
+ if(path==="/api/fms/orders"&&request.method==="POST"){
+  let data;try{data=await request.json()}catch{return json({error:"Invalid JSON"},400)}
+  const name=safeText(data.customerName,100),phone=safeText(data.customerPhone,30),address=safeText(data.address,500),division=safeText(data.division,20).toLowerCase();
+  if(!name||!/^\+?[0-9 ()-]{8,20}$/.test(phone)||!["masala","garments"].includes(division)||!Array.isArray(data.items)||!data.items.length||data.items.length>20)return json({error:"Enter customer name, valid phone, division and at least one item"},400);
+  const orderId=uid("ord"),reference=refNo();let total=0,items=[];
+  for(const line of data.items){
+   const product=await env.DB.prepare("SELECT id,division,name,sku,unit,price_paise FROM fms_products WHERE id=? AND is_active=1").bind(String(line.productId||"")).first();
+   const qty=Math.floor(Number(line.quantity));
+   if(!product||product.division!==division||!Number.isInteger(qty)||qty<1||qty>100)return json({error:"Invalid product or quantity"},400);
+   const lineTotal=product.price_paise*qty;total+=lineTotal;items.push({...product,quantity:qty,lineTotal});
+  }
+  await env.DB.prepare("INSERT INTO fms_orders(id,reference,customer_name,customer_phone,customer_address,division,subtotal_paise,total_paise,invoice_number,source) VALUES(?,?,?,?,?,?,?,?,?,'web')").bind(orderId,reference,name,phone,address,division,total,total,reference).run();
+  for(const item of items)await env.DB.prepare("INSERT INTO fms_order_items(id,order_id,product_id,product_name,sku,unit,quantity,unit_price_paise,line_total_paise) VALUES(?,?,?,?,?,?,?,?,?)").bind(uid("itm"),orderId,item.id,item.name,item.sku,item.unit,item.quantity,item.price_paise,item.lineTotal).run();
+  try{await sendWhatsAppText(env,phone,"FMStore order received. Reference: "+reference+". Total: "+rupees(total)+". Complete payment using the secure checkout link in your order page. We will update you after payment verification.");}catch(e){console.warn("Order WhatsApp notification not sent",e.message)}
+  return json({ok:true,orderId,reference,totalPaise:total,currency:"INR",items},201);
+ }
+ const payMatch=path.match(/^\/api\/fms\/orders\/([^/]+)\/payment$/);
+ if(payMatch&&request.method==="POST"){
+  const order=await getOrder(env,decodeURIComponent(payMatch[1]));if(!order)return json({error:"Order not found"},404);
+  if(order.payment_status==="paid")return json({error:"Order is already paid"},409);
+  try{
+   const rp=await razorpay("/orders",env,{amount:order.total_paise,currency:"INR",receipt:order.reference,notes:{fms_reference:order.reference,order_id:order.id}});
+   await env.DB.prepare("UPDATE fms_orders SET razorpay_order_id=?,updated_at=datetime('now') WHERE id=?").bind(rp.id,order.id).run();
+   return json({keyId:env.RAZORPAY_KEY_ID,razorpayOrderId:rp.id,amount:rp.amount,currency:rp.currency,reference:order.reference,customerName:order.customer_name,customerPhone:order.customer_phone});
+  }catch(e){return json({error:e.message},503)}
+ }
+ const verifyMatch=path.match(/^\/api\/fms\/orders\/([^/]+)\/verify-payment$/);
+ if(verifyMatch&&request.method==="POST"){
+  let data;try{data=await request.json()}catch{return json({error:"Invalid JSON"},400)}
+  const order=await getOrder(env,decodeURIComponent(verifyMatch[1]));if(!order?.razorpay_order_id)return json({error:"Payment order not found"},404);
+  const signature=String(data.razorpay_signature||""),paymentId=String(data.razorpay_payment_id||""),orderId=String(data.razorpay_order_id||"");
+  if(orderId!==order.razorpay_order_id||!paymentId)return json({error:"Payment details do not match this order"},400);
+  const expected=await hmacHex(env.RAZORPAY_KEY_SECRET,orderId+"|"+paymentId);
+  if(signature.length!==expected.length||![...signature].every((c,i)=>c===expected[i]))return json({error:"Payment signature verification failed"},400);
+  const paymentResponse=await fetch("https://api.razorpay.com/v1/payments/"+encodeURIComponent(paymentId),{headers:{"Authorization":"Basic "+btoa(env.RAZORPAY_KEY_ID+":"+env.RAZORPAY_KEY_SECRET)}});
+  const paymentData=await paymentResponse.json().catch(()=>({}));
+  if(!paymentResponse.ok||paymentData.order_id!==orderId||paymentData.status!=="captured")return json({error:"Razorpay has not confirmed a captured payment yet. Please retry shortly."},409);
+  await env.DB.prepare("UPDATE fms_orders SET payment_status='paid',status='confirmed',razorpay_payment_id=?,updated_at=datetime('now') WHERE id=?").bind(paymentId,order.id).run();
+  await env.DB.prepare("INSERT INTO fms_payment_events(id,order_id,event_type,payment_id,payload_json) VALUES(?,?,?,?,?)").bind(uid("pay"),order.id,"checkout.verified",paymentId,JSON.stringify({razorpay_order_id:orderId})).run();
+  try{await sendWhatsAppText(env,order.customer_phone,"Payment received for "+order.reference+". Your FMStore order is confirmed.");const paidOrder=await getOrder(env,order.id);const {lines}=await invoiceLines(env,paidOrder);await sendInvoiceWhatsApp(env,paidOrder,makePdf(lines));}catch(e){console.warn("Paid-order WhatsApp invoice delivery failed",e.message)}
+  return json({ok:true,reference:order.reference,paymentStatus:"paid"});
+ }
+ if(path==="/api/fms/razorpay/webhook"&&request.method==="POST"){
+  const raw=await request.text(),signature=request.headers.get("x-razorpay-signature")||"";
+  if(!env.RAZORPAY_WEBHOOK_SECRET)return json({error:"Webhook secret is not configured"},503);
+  const expected=await hmacHex(env.RAZORPAY_WEBHOOK_SECRET,raw);
+  if(signature.length!==expected.length||![...signature].every((c,i)=>c===expected[i]))return json({error:"Invalid webhook signature"},401);
+  const event=JSON.parse(raw),payment=event.payload?.payment?.entity,reference=payment?.notes?.fms_reference||payment?.order_id;
+  if(payment&&["payment.captured","order.paid"].includes(event.event)){
+   const order=await getOrder(env,reference);
+   if(order){await env.DB.prepare("UPDATE fms_orders SET payment_status='paid',status='confirmed',razorpay_payment_id=?,updated_at=datetime('now') WHERE id=?").bind(payment.id,order.id).run();await env.DB.prepare("INSERT INTO fms_payment_events(id,order_id,event_type,payment_id,payload_json) VALUES(?,?,?,?,?)").bind(uid("pay"),order.id,event.event,payment.id,raw.slice(0,10000)).run();try{const paidOrder=await getOrder(env,order.id);const {lines}=await invoiceLines(env,paidOrder);await sendInvoiceWhatsApp(env,paidOrder,makePdf(lines));}catch(e){console.warn("Webhook invoice delivery failed",e.message)}}
+  }
+  return json({received:true});
+ }
+ const invoiceMatch=path.match(/^\/api\/fms\/orders\/([^/]+)\/invoice$/);
+ if(invoiceMatch&&request.method==="GET"){
+  const order=await getOrder(env,decodeURIComponent(invoiceMatch[1]));if(!order)return json({error:"Order not found"},404);
+  const {lines}=await invoiceLines(env,order),pdf=makePdf(lines);
+  return new Response(pdf,{headers:{"content-type":"application/pdf","content-disposition":'attachment; filename="FMStore-'+order.reference+'.pdf"',"cache-control":"no-store"}});
+ }
+ const shareMatch=path.match(/^\/api\/fms\/orders\/([^/]+)\/send-invoice$/);
+ if(shareMatch&&request.method==="POST"){
+  if(!session)return json({error:"Sign in required"},401);
+  const order=await getOrder(env,decodeURIComponent(shareMatch[1]));if(!order)return json({error:"Order not found"},404);
+  try{const {lines}=await invoiceLines(env,order),pdf=makePdf(lines);await sendInvoiceWhatsApp(env,order,pdf);return json({ok:true,reference:order.reference});}
+  catch(e){return json({error:e.message},502)}
+ }
+ if(path==="/api/fms/orders"&&request.method==="GET"){
+  if(!session)return json({error:"Sign in required"},401);
+  const {results}=await env.DB.prepare("SELECT id,reference,customer_name,customer_phone,division,total_paise,status,payment_status,created_at FROM fms_orders ORDER BY created_at DESC LIMIT 100").all();
+  return json({orders:results});
+ }
+ if(path==="/api/fms/products"&&request.method==="GET"){
+  if(!session)return json({error:"Sign in required"},401);
+  const {results}=await env.DB.prepare("SELECT * FROM fms_products ORDER BY division,name").all();return json({products:results});
+ }
+ return json({error:"FMS route not found"},404);
+}

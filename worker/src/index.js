@@ -1,3 +1,4 @@
+import { handleFmsCommerce } from "./fms-commerce.js";
 const json = (data, status = 200, headers = {}) =>
   new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...headers } });
 const enc = new TextEncoder();
@@ -434,6 +435,7 @@ async function handle(request,env) {
       return json({authenticated:true,username:s.sub,role:s.role},200,{"set-cookie":sessionCookie(renewed)});
     }
   }
+  if(path.startsWith("/api/fms/")){ const fmsResponse=await handleFmsCommerce(request,env,path,await readSession(request,env)); if(fmsResponse)return fmsResponse; }
   if(path.startsWith("/api/")){
     const session=await readSession(request,env);
     if(!session)return json({error:"Unauthorized"},401);
