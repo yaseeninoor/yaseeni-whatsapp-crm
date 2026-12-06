@@ -519,7 +519,7 @@ async function loadFmsStore(){
  function productForm(existing){
   const form=el("section","admin");form.append(el("h3","",existing?"Edit product":"Add new catalogue item"));
   const grid=el("div","formgrid");
-  const field=(label,type,value,placeholder)=>{const wrap=el("div","field"),l=el("label","",label),i=document.createElement(type==="textarea"?"textarea":"input");if(type!=="textarea")i.type=type;i.value=value??"";i.placeholder=placeholder||"";wrap.append(l,i);grid.append(wrap);return i};
+  const field=(label,type,value,placeholder)=>{const wrap=el("div","field"),l=el("label","",label),i=document.createElement(type==="textarea"?"textarea":type==="select"?"select":"input");if(type!=="textarea"&&type!=="select")i.type=type;i.value=value??"";i.placeholder=placeholder||"";wrap.append(l,i);grid.append(wrap);return i};
   const name=field("Product name","text",existing?.name,"e.g. Chicken Masala");
   const sku=field("Unique SKU / product code","text",existing?.sku,"FMS-MAS-010");
   const division=field("Category","select",existing?.division||"masala");
