@@ -147,7 +147,7 @@ export async function handleFmsCommerce(request,env,path,session){
   const event=JSON.parse(raw),payment=event.payload?.payment?.entity,reference=payment?.notes?.fms_reference||payment?.order_id;
   if(payment&&["payment.captured","order.paid"].includes(event.event)){
    const order=await getOrder(env,reference);
-   if(order){await env.DB.prepare("UPDATE fms_orders SET payment_status='paid',status='confirmed',razorpay_payment_id=?,updated_at=datetime('now') WHERE id=?").bind(payment.id,order.id).run();await env.DB.prepare("INSERT INTO fms_payment_events(id,order_id,event_type,payment_id,payload_json) VALUES(?,?,?,?,?)").bind(uid("pay"),order.id,event.event,payment.id,raw.slice(0,10000)).run();}
+   if(order){await env.DB.prepare("UPDATE fms_orders SET payment_status='paid',status='confirmed',razorpay_payment_id=?,updated_at=datetime('now') WHERE id=?").bind(payment.id,order.id).run();await env.DB.prepare("INSERT INTO fms_payment_events(id,order_id,event_type,payment_id,payload_json) VALUES(?,?,?,?,?)").bind(uid("pay"),order.id,event.event,payment.id,raw.slice(0,10000)).run();try{const paidOrder=await getOrder(env,order.id);const {lines}=await invoiceLines(env,paidOrder);await sendInvoiceWhatsApp(env,paidOrder,makePdf(lines));}catch(e){console.warn("Webhook invoice delivery failed",e.message)}}
   }
   return json({received:true});
  }
