@@ -107,6 +107,20 @@ async function sendInvoiceWhatsApp(env,order,pdf){
  const sent=await fetch("https://graph.facebook.com/"+version+"/"+numberId+"/messages",{method:"POST",headers:{"Authorization":"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify({messaging_product:"whatsapp",to:order.customer_phone.replace(/\D/g,""),type:"document",document:{id:media.id,filename:"FMStore-Invoice-"+order.reference+".pdf",caption:"Your FMStore invoice. Reference: "+order.reference}})});
  const data=await sent.json().catch(()=>({}));if(!sent.ok)throw new Error(data.error?.message||"Invoice WhatsApp delivery failed");return data;
 }
+
+export async function sendFmsInvoiceToWhatsAppByReference(env, phone, reference, customerName){
+ await init(env);
+ const order=await env.DB.prepare("SELECT * FROM fms_orders WHERE reference=?").bind(String(reference||"").trim().toUpperCase()).first();
+ if(!order)return {ok:false,reason:"not_found"};
+ const normalise=s=>String(s||"").normalize("NFKC").toLocaleLowerCase().replace(/[^\\p{L}\\p{N}]/gu,"");
+ if(normalise(order.customer_phone)!==normalise(String(phone||"").replace(/\\D/g,"")))return {ok:false,reason:"not_found"};
+ if(normalise(order.customer_name)!==normalise(customerName))return {ok:false,reason:"name_mismatch"};
+ const {lines}=await invoiceLines(env,order);
+ const pdf=makePdf(lines);
+ await sendInvoiceWhatsApp(env,order,pdf);
+ return {ok:true,reference:order.reference,paymentStatus:order.payment_status,status:order.status,total:rupees(order.total_paise),customerName:order.customer_name};
+}
+
 export async function createFmsWhatsAppCheckout(env,data){
  await init(env);
  const name=safeText(data.customerName,100),phone=safeText(data.customerPhone,30),address=safeText(data.address,500),division=safeText(data.division,20).toLowerCase();
