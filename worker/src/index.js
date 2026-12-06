@@ -304,7 +304,7 @@ async function runAutoReply(env, value, conversationId) {
   if(!body&&!selection){console.log("FMStore skipped: empty or unsupported message.");return;}
   await ensureAiTables(env);
   const settings=await env.DB.prepare("SELECT enabled,system_prompt FROM fms_ai_agent_settings WHERE id=1").first();
-  if(!settings?.enabled){console.log("FMStore skipped: auto-reply is disabled in FMStore settings.");return;}
+
   const sessionRow=await env.DB.prepare("SELECT state_json FROM fms_whatsapp_sessions WHERE conversation_id=?").bind(conversationId).first();
   let shopState={step:"",division:"masala",page:0,cart:[]};
   try{if(sessionRow?.state_json)shopState={...shopState,...JSON.parse(sessionRow.state_json)}}catch{}
@@ -362,6 +362,7 @@ async function runAutoReply(env, value, conversationId) {
     await sendWhatsAppMenu(env,value.from,conversationId);
     return;
   }
+  if(!settings?.enabled){console.log("FMStore free-form AI skipped: auto-reply is disabled in FMStore settings.");return;}
   if(!env.AI){console.error("AIR unavailable: Workers AI binding AI is missing.");return;}
   const {results:knowledge}=await env.DB.prepare("SELECT title,content FROM fms_ai_knowledge ORDER BY created_at DESC LIMIT 100").all();
   const validKnowledge=(knowledge||[]).filter(x=>String(x.content||"").trim());
