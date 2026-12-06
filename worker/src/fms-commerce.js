@@ -4,26 +4,34 @@ const uid = (p)=>p+"_"+crypto.randomUUID();
 const money = (n)=>Math.round(Number(n)*100)/100;
 async function init(env){
  await env.DB.batch([
-  env.DB.prepare("CREATE TABLE IF NOT EXISTS fms_products(id TEXT PRIMARY KEY,division TEXT NOT NULL,name TEXT NOT NULL,sku TEXT UNIQUE,description TEXT,unit TEXT NOT NULL DEFAULT 'piece',price_paise INTEGER NOT NULL,stock_qty INTEGER NOT NULL DEFAULT 0,is_active INTEGER NOT NULL DEFAULT 1,created_at TEXT NOT NULL DEFAULT(datetime('now')))"),
+  env.DB.prepare("CREATE TABLE IF NOT EXISTS fms_products(id TEXT PRIMARY KEY,division TEXT NOT NULL,name TEXT NOT NULL,sku TEXT UNIQUE,description TEXT,unit TEXT NOT NULL DEFAULT 'piece',price_paise INTEGER NOT NULL,base_weight_grams INTEGER NOT NULL DEFAULT 500,price_ready INTEGER NOT NULL DEFAULT 1,stock_qty INTEGER NOT NULL DEFAULT 0,is_active INTEGER NOT NULL DEFAULT 1,created_at TEXT NOT NULL DEFAULT(datetime('now')))"),
   env.DB.prepare("CREATE TABLE IF NOT EXISTS fms_orders(id TEXT PRIMARY KEY,reference TEXT NOT NULL UNIQUE,customer_name TEXT NOT NULL,customer_phone TEXT NOT NULL,customer_address TEXT,division TEXT NOT NULL,subtotal_paise INTEGER NOT NULL,total_paise INTEGER NOT NULL,currency TEXT NOT NULL DEFAULT 'INR',status TEXT NOT NULL DEFAULT 'pending_payment',payment_status TEXT NOT NULL DEFAULT 'unpaid',razorpay_order_id TEXT,razorpay_payment_id TEXT,invoice_number TEXT UNIQUE,source TEXT NOT NULL DEFAULT 'web',created_at TEXT NOT NULL DEFAULT(datetime('now')),updated_at TEXT NOT NULL DEFAULT(datetime('now')))"),
-  env.DB.prepare("CREATE TABLE IF NOT EXISTS fms_order_items(id TEXT PRIMARY KEY,order_id TEXT NOT NULL REFERENCES fms_orders(id) ON DELETE CASCADE,product_id TEXT NOT NULL,product_name TEXT NOT NULL,sku TEXT,unit TEXT NOT NULL,quantity INTEGER NOT NULL,unit_price_paise INTEGER NOT NULL,line_total_paise INTEGER NOT NULL)"),
+  env.DB.prepare("CREATE TABLE IF NOT EXISTS fms_order_items(id TEXT PRIMARY KEY,order_id TEXT NOT NULL REFERENCES fms_orders(id) ON DELETE CASCADE,product_id TEXT NOT NULL,product_name TEXT NOT NULL,sku TEXT,unit TEXT NOT NULL,quantity INTEGER NOT NULL,weight_grams INTEGER NOT NULL DEFAULT 500,unit_price_paise INTEGER NOT NULL,line_total_paise INTEGER NOT NULL)"),
   env.DB.prepare("CREATE TABLE IF NOT EXISTS fms_payment_events(id TEXT PRIMARY KEY,order_id TEXT NOT NULL,event_type TEXT NOT NULL,payment_id TEXT,payload_json TEXT,created_at TEXT NOT NULL DEFAULT(datetime('now')))"),
   env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_fms_orders_created ON fms_orders(created_at DESC)")
  ]);
+ const productCols=await env.DB.prepare("PRAGMA table_info(fms_products)").all();
+ const productColNames=new Set((productCols.results||[]).map(x=>x.name));
+ if(!productColNames.has("base_weight_grams"))await env.DB.prepare("ALTER TABLE fms_products ADD COLUMN base_weight_grams INTEGER NOT NULL DEFAULT 500").run();
+ if(!productColNames.has("price_ready"))await env.DB.prepare("ALTER TABLE fms_products ADD COLUMN price_ready INTEGER NOT NULL DEFAULT 1").run();
+ const itemCols=await env.DB.prepare("PRAGMA table_info(fms_order_items)").all();
+ if(!(itemCols.results||[]).some(x=>x.name==="weight_grams"))await env.DB.prepare("ALTER TABLE fms_order_items ADD COLUMN weight_grams INTEGER NOT NULL DEFAULT 500").run();
+ await env.DB.prepare("UPDATE fms_products SET price_ready=0,price_paise=0 WHERE sku<>'FMS-MAS-005' AND division='masala'").run();
+ await env.DB.prepare("UPDATE fms_products SET price_ready=1,price_paise=10000,base_weight_grams=500,unit='g' WHERE sku='FMS-MAS-005'").run();
  const count=await env.DB.prepare("SELECT COUNT(*) AS n FROM fms_products").first();
  if(!Number(count?.n||0)){
   const rows=[
-   ["masala","Chicken Masala","FMS-MAS-001","100 g / 500 g / 1 kg",3000,"gram pack"],
-   ["masala","Chicken Gravy Masala","FMS-MAS-002","500 g / 1 kg",18000,"gram pack"],
-   ["masala","Red Chilli Powder","FMS-MAS-003","500 g / 1 kg",37000,"gram pack"],
-   ["masala","Coriander Powder","FMS-MAS-004","1 kg",35000,"gram pack"],
-   ["masala","Fish Masala","FMS-MAS-005","100 g / 500 g / 1 kg",10000,"gram pack"],
-   ["masala","Mutton Masala","FMS-MAS-006","1 kg",30000,"gram pack"],
+   ["masala","Chicken Masala","FMS-MAS-001","100 g / 200 g / 250 g / 500 g / 1 kg · price pending",0,"g"],
+   ["masala","Chicken Gravy Masala","FMS-MAS-002","100 g / 200 g / 250 g / 500 g / 1 kg · price pending",0,"g"],
+   ["masala","Red Chilli Powder","FMS-MAS-003","100 g / 200 g / 250 g / 500 g / 1 kg · price pending",0,"g"],
+   ["masala","Coriander Powder","FMS-MAS-004","100 g / 200 g / 250 g / 500 g / 1 kg · price pending",0,"g"],
+   ["masala","Fish Masala","FMS-MAS-005","₹100 per 500 g · choose your weight",10000,"g"],
+   ["masala","Mutton Masala","FMS-MAS-006","100 g / 200 g / 250 g / 500 g / 1 kg · price pending",0,"g"],
    ["garments","Men's T-Shirt","FMS-GAR-001","Sizes S–XXL; colour options to be confirmed",49900,"piece"],
    ["garments","Women's Kurti","FMS-GAR-002","Sizes and colours to be confirmed",69900,"piece"],
    ["garments","Jeans","FMS-GAR-003","Waist sizes to be confirmed",89900,"piece"]
   ];
-  for(const [division,name,sku,description,price,unit] of rows) await env.DB.prepare("INSERT OR IGNORE INTO fms_products(id,division,name,sku,description,price_paise,unit,stock_qty) VALUES(?,?,?,?,?,?,?,0)").bind(uid("prd"),division,name,sku,description,price,unit).run();
+  for(const [division,name,sku,description,price,unit] of rows) await env.DB.prepare("INSERT OR IGNORE INTO fms_products(id,division,name,sku,description,price_paise,unit,stock_qty,price_ready,base_weight_grams) VALUES(?,?,?,?,?,?,?,0,?,500)").bind(uid("prd"),division,name,sku,description,price,unit,sku==="FMS-MAS-005"?1:0).run();
  }
 }
 function refNo(){
@@ -94,15 +102,17 @@ export async function createFmsWhatsAppCheckout(env,data){
  if(!name||!/^[0-9]{8,15}$/.test(String(phone).replace(/\D/g,""))||!address||!["masala","garments"].includes(division)||!Array.isArray(data.items)||!data.items.length||data.items.length>20)throw new Error("பெயர், தொலைபேசி, முகவரி மற்றும் பொருட்களைச் சரிபார்க்கவும்");
  let total=0,items=[];
  for(const line of data.items){
-  const p=await env.DB.prepare("SELECT id,division,name,sku,unit,price_paise,stock_qty FROM fms_products WHERE id=? AND is_active=1").bind(String(line.productId||"")).first();
-  const qty=Math.floor(Number(line.quantity));
-  if(!p||p.division!==division||!Number.isInteger(qty)||qty<1||qty>100)throw new Error("Cart-ல் தவறான பொருள் அல்லது quantity உள்ளது");
+  const p=await env.DB.prepare("SELECT id,division,name,sku,unit,price_paise,base_weight_grams,price_ready,stock_qty FROM fms_products WHERE id=? AND is_active=1").bind(String(line.productId||"")).first();
+  const qty=Math.floor(Number(line.quantity)),weight=Math.floor(Number(line.weightGrams||500));
+  if(!p||p.division!==division||!Number.isInteger(qty)||qty<1||qty>100||!Number.isInteger(weight)||weight<50||weight>5000)throw new Error("Cart-ல் தவறான பொருள், எடை அல்லது quantity உள்ளது");
+  if(!Number(p.price_ready))throw new Error(p.name+" விலை இன்னும் உறுதி செய்யப்படவில்லை. FMStore குழுவைத் தொடர்புகொள்ளுங்கள்.");
   if(Number(p.stock_qty)>0&&qty>Number(p.stock_qty))throw new Error(p.name+"-க்கு போதுமான stock இல்லை");
-  total+=Number(p.price_paise)*qty;items.push({...p,quantity:qty,lineTotal:Number(p.price_paise)*qty});
+  const unitPrice=Math.round(Number(p.price_paise)*weight/Number(p.base_weight_grams||500));
+  total+=unitPrice*qty;items.push({...p,quantity:qty,weightGrams:weight,selectedUnitPrice:unitPrice,lineTotal:unitPrice*qty});
  }
  const orderId=uid("ord"),reference=refNo();
  await env.DB.prepare("INSERT INTO fms_orders(id,reference,customer_name,customer_phone,customer_address,division,subtotal_paise,total_paise,invoice_number,source) VALUES(?,?,?,?,?,?,?,?,?,'whatsapp')").bind(orderId,reference,name,String(phone).replace(/\D/g,""),address,division,total,total,reference).run();
- for(const item of items)await env.DB.prepare("INSERT INTO fms_order_items(id,order_id,product_id,product_name,sku,unit,quantity,unit_price_paise,line_total_paise) VALUES(?,?,?,?,?,?,?,?,?)").bind(uid("itm"),orderId,item.id,item.name,item.sku,item.unit,item.quantity,item.price_paise,item.lineTotal).run();
+ for(const item of items)await env.DB.prepare("INSERT INTO fms_order_items(id,order_id,product_id,product_name,sku,unit,quantity,weight_grams,unit_price_paise,line_total_paise) VALUES(?,?,?,?,?,?,?,?,?,?)").bind(uid("itm"),orderId,item.id,item.name,item.sku,String(item.weightGrams)+" g",item.quantity,item.weightGrams,item.selectedUnitPrice,item.lineTotal).run();
  try{
   const link=await razorpay("/payment_links",env,{amount:total,currency:"INR",accept_partial:false,reference_id:reference,description:"FMStore order "+reference,customer:{name,contact:String(phone).replace(/\D/g,"")},notify:{sms:false,email:false},reminder_enable:false,notes:{fms_order_id:orderId,fms_reference:reference}});
   await env.DB.prepare("UPDATE fms_orders SET razorpay_order_id=?,updated_at=datetime('now') WHERE id=?").bind(link.id,orderId).run();
@@ -124,15 +134,35 @@ export async function handleFmsCommerce(request,env,path,session){
   if(!name||!/^\+?[0-9 ()-]{8,20}$/.test(phone)||!["masala","garments"].includes(division)||!Array.isArray(data.items)||!data.items.length||data.items.length>20)return json({error:"Enter customer name, valid phone, division and at least one item"},400);
   const orderId=uid("ord"),reference=refNo();let total=0,items=[];
   for(const line of data.items){
-   const product=await env.DB.prepare("SELECT id,division,name,sku,unit,price_paise FROM fms_products WHERE id=? AND is_active=1").bind(String(line.productId||"")).first();
+   const product=await env.DB.prepare("SELECT id,division,name,sku,unit,price_paise,price_ready,base_weight_grams FROM fms_products WHERE id=? AND is_active=1").bind(String(line.productId||"")).first();
    const qty=Math.floor(Number(line.quantity));
    if(!product||product.division!==division||!Number.isInteger(qty)||qty<1||qty>100)return json({error:"Invalid product or quantity"},400);
-   const lineTotal=product.price_paise*qty;total+=lineTotal;items.push({...product,quantity:qty,lineTotal});
+   if(!Number(product.price_ready))return json({error:product.name+" price is pending. Please contact FMStore."},409);
+   const weightGrams=500,lineUnit=Math.round(product.price_paise*weightGrams/Number(product.base_weight_grams||500));
+   const lineTotal=lineUnit*qty;total+=lineTotal;items.push({...product,quantity:qty,weightGrams,selectedUnitPrice:lineUnit,lineTotal});
   }
   await env.DB.prepare("INSERT INTO fms_orders(id,reference,customer_name,customer_phone,customer_address,division,subtotal_paise,total_paise,invoice_number,source) VALUES(?,?,?,?,?,?,?,?,?,'web')").bind(orderId,reference,name,phone,address,division,total,total,reference).run();
-  for(const item of items)await env.DB.prepare("INSERT INTO fms_order_items(id,order_id,product_id,product_name,sku,unit,quantity,unit_price_paise,line_total_paise) VALUES(?,?,?,?,?,?,?,?,?)").bind(uid("itm"),orderId,item.id,item.name,item.sku,item.unit,item.quantity,item.price_paise,item.lineTotal).run();
+  for(const item of items)await env.DB.prepare("INSERT INTO fms_order_items(id,order_id,product_id,product_name,sku,unit,quantity,weight_grams,unit_price_paise,line_total_paise) VALUES(?,?,?,?,?,?,?,?,?,?)").bind(uid("itm"),orderId,item.id,item.name,item.sku,String(item.weightGrams)+" g",item.quantity,item.weightGrams,item.selectedUnitPrice,item.lineTotal).run();
   try{await sendWhatsAppText(env,phone,"FMStore order received. Reference: "+reference+". Total: "+rupees(total)+". Complete payment using the secure checkout link in your order page. We will update you after payment verification.");}catch(e){console.warn("Order WhatsApp notification not sent",e.message)}
   return json({ok:true,orderId,reference,totalPaise:total,currency:"INR",items},201);
+ }
+ const detailMatch=path.match(/^\/api\/fms\/orders\/([^/]+)$/);
+ if(detailMatch&&request.method==="GET"){
+  if(!session)return json({error:"Sign in required"},401);
+  const order=await getOrder(env,decodeURIComponent(detailMatch[1]));if(!order)return json({error:"Order not found"},404);
+  const {results:items}=await env.DB.prepare("SELECT product_name,sku,unit,quantity,weight_grams,unit_price_paise,line_total_paise FROM fms_order_items WHERE order_id=? ORDER BY rowid").bind(order.id).all();
+  const {results:events}=await env.DB.prepare("SELECT event_type,payment_id,created_at FROM fms_payment_events WHERE order_id=? ORDER BY created_at DESC").bind(order.id).all();
+  return json({order,items,paymentEvents:events});
+ }
+ const statusMatch=path.match(/^\/api\/fms\/orders\/([^/]+)\/status$/);
+ if(statusMatch&&request.method==="PATCH"){
+  if(!session)return json({error:"Sign in required"},401);
+  let data;try{data=await request.json()}catch{return json({error:"Invalid JSON"},400)}
+  const allowed=["new","confirmed","processing","shipped","delivered","cancelled","pending_payment","payment_link_failed"];
+  if(!allowed.includes(String(data.status)))return json({error:"Invalid order status"},400);
+  const order=await getOrder(env,decodeURIComponent(statusMatch[1]));if(!order)return json({error:"Order not found"},404);
+  await env.DB.prepare("UPDATE fms_orders SET status=?,updated_at=datetime('now') WHERE id=?").bind(String(data.status),order.id).run();
+  return json({ok:true,status:String(data.status)});
  }
  const payMatch=path.match(/^\/api\/fms\/orders\/([^/]+)\/payment$/);
  if(payMatch&&request.method==="POST"){
@@ -188,7 +218,8 @@ export async function handleFmsCommerce(request,env,path,session){
  }
  if(path==="/api/fms/orders"&&request.method==="GET"){
   if(!session)return json({error:"Sign in required"},401);
-  const {results}=await env.DB.prepare("SELECT id,reference,customer_name,customer_phone,division,total_paise,status,payment_status,created_at FROM fms_orders ORDER BY created_at DESC LIMIT 100").all();
+  const search=String(url.searchParams.get("search")||"").trim().slice(0,100);
+  const {results}=await env.DB.prepare("SELECT id,reference,customer_name,customer_phone,division,total_paise,status,payment_status,created_at FROM fms_orders WHERE (?='' OR reference LIKE ? OR customer_phone LIKE ? OR customer_name LIKE ?) ORDER BY created_at DESC LIMIT 200").bind(search,"%"+search+"%","%"+search+"%","%"+search+"%").all();
   return json({orders:results});
  }
  if(path==="/api/fms/products"&&request.method==="GET"){

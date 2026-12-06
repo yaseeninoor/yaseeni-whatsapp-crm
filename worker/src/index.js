@@ -34,6 +34,7 @@ async function ensureCrmFeatures(env) {
     env.DB.prepare("CREATE TABLE IF NOT EXISTS quick_replies (id TEXT PRIMARY KEY, title TEXT NOT NULL, body TEXT NOT NULL, created_by TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')) )"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS followup_reminders (id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL, admin_username TEXT NOT NULL, note TEXT NOT NULL, due_at TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', created_at TEXT NOT NULL DEFAULT (datetime('now')), completed_at TEXT)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS crm_notifications (id TEXT PRIMARY KEY, title TEXT NOT NULL, body TEXT NOT NULL, sender_name TEXT, sender_phone TEXT, conversation_id TEXT, business TEXT NOT NULL DEFAULT 'WhatsApp', created_at TEXT NOT NULL DEFAULT (datetime('now')), read_at TEXT)"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS fms_whatsapp_sessions (conversation_id TEXT PRIMARY KEY, state_json TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT (datetime('now')))"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS push_subscriptions (id TEXT PRIMARY KEY, admin_username TEXT NOT NULL, endpoint TEXT NOT NULL UNIQUE, p256dh TEXT NOT NULL, auth TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')))"),
   ]);
 }
@@ -281,8 +282,8 @@ async function sendFmsList(env,to,conversationId,body,rows,button="Choose"){
 }
 async function saveFmsSession(env,conversationId,state){await env.DB.prepare("INSERT OR REPLACE INTO fms_whatsapp_sessions(conversation_id,state_json,updated_at) VALUES(?,?,datetime('now'))").bind(conversationId,JSON.stringify(state)).run()}
 async function sendFmsProducts(env,value,conversationId,state){
- const {results}=await env.DB.prepare("SELECT id,name,sku,description,price_paise,stock_qty FROM fms_products WHERE division=? AND is_active=1 ORDER BY name LIMIT 7 OFFSET ?").bind(state.division,state.page*7).all();
- const rows=(results||[]).map(p=>({id:"fms_product_"+p.id,title:p.name,description:"₹"+(p.price_paise/100).toFixed(2)+" · "+(p.stock_qty>0?"Stock "+p.stock_qty:"Ask availability")}));
+ const {results}=await env.DB.prepare("SELECT id,name,sku,description,price_paise,price_ready,base_weight_grams,stock_qty FROM fms_products WHERE division=? AND is_active=1 ORDER BY name LIMIT 7 OFFSET ?").bind(state.division,state.page*7).all();
+ const rows=(results||[]).map(p=>({id:"fms_product_"+p.id,title:p.name,description:(p.price_ready?"₹"+(p.price_paise/100).toFixed(2)+" / "+p.base_weight_grams+" g":"Price pending")+" · "+(p.stock_qty>0?"Stock "+p.stock_qty:"Ask availability")}));
  const more=await env.DB.prepare("SELECT COUNT(*) AS n FROM fms_products WHERE division=? AND is_active=1").bind(state.division).first();
  if((state.page+1)*7<Number(more?.n||0))rows.push({id:"fms_next_page",title:"Next products →",description:"See more products"});
  rows.push({id:"fms_view_cart",title:"View my cart",description:"Review selected products"});
@@ -293,9 +294,9 @@ async function sendFmsProducts(env,value,conversationId,state){
 }
 async function sendFmsCart(env,value,conversationId,state){
  const lines=[];
- for(const item of state.cart||[]){const p=await env.DB.prepare("SELECT name,price_paise FROM fms_products WHERE id=?").bind(item.productId).first();if(p)lines.push({id:item.productId,name:p.name,qty:item.quantity,price:p.price_paise})}
+ for(const item of state.cart||[]){const p=await env.DB.prepare("SELECT name,price_paise,price_ready FROM fms_products WHERE id=?").bind(item.productId).first();if(p)lines.push({id:item.productId,name:p.name,qty:item.quantity,weight:item.weightGrams||500,price:Math.round(p.price_paise*(item.weightGrams||500)/500)})}
  const total=lines.reduce((s,x)=>s+x.price*x.qty,0);
- const summary=lines.length?lines.map(x=>x.name+" × "+x.qty+" = ₹"+(x.price*x.qty/100).toFixed(2)).join("\n")+"\n\nTotal: ₹"+(total/100).toFixed(2):"Your cart is empty.";
+ const summary=lines.length?lines.map(x=>x.name+" · "+x.weight+" g × "+x.qty+" = ₹"+(x.price*x.qty/100).toFixed(2)).join("\n")+"\n\nTotal: ₹"+(total/100).toFixed(2):"Your cart is empty.";
  await saveFmsSession(env,conversationId,state);
  await sendFmsList(env,value.from,conversationId,summary,[{id:"fms_add_more",title:"Add more products",description:"Continue shopping"},{id:"fms_checkout",title:"Checkout",description:"Continue to customer details and payment"},{id:"fms_clear_cart",title:"Clear cart",description:"Remove all selected products"}],"Cart options");
 }
@@ -337,21 +338,40 @@ async function runAutoReply(env, value, conversationId) {
   }
   if(selection.startsWith("fms_product_")){
     const productId=selection.slice("fms_product_".length);
-    const product=await env.DB.prepare("SELECT id,name,price_paise,stock_qty FROM fms_products WHERE id=? AND division=? AND is_active=1").bind(productId,shopState.division).first();
+    const product=await env.DB.prepare("SELECT id,name,price_paise,base_weight_grams,price_ready,stock_qty FROM fms_products WHERE id=? AND division=? AND is_active=1").bind(productId,shopState.division).first();
     if(!product){await sendWhatsAppText(env,value.from,"இந்தப் பொருள் கிடைக்கவில்லை. மீண்டும் பட்டியலைத் திறக்கவும்: MENU",conversationId,"FMStore");return;}
-    shopState.step="quantity";shopState.selectedProductId=product.id;await saveFmsSession(env,conversationId,shopState);
-    await sendWhatsAppText(env,value.from,"தேர்வு: "+product.name+"\nவிலை: ₹"+(product.price_paise/100).toFixed(2)+"\nஎத்தனை வேண்டும்? Quantity எண்ணிக்கையை மட்டும் அனுப்புங்கள்.",conversationId,"FMStore");return;
+    if(!Number(product.price_ready)){await sendWhatsAppText(env,value.from,product.name+" விலை இன்னும் update செய்யப்படவில்லை. விலை உறுதி செய்யப்பட்டதும் ஆர்டர் செய்யலாம்.",conversationId,"FMStore");return;}
+    shopState.step="weight";shopState.selectedProductId=product.id;await saveFmsSession(env,conversationId,shopState);
+    await sendWhatsAppText(env,value.from,"தேர்வு: "+product.name+"\nஅடிப்படை விலை: ₹"+(product.price_paise/100).toFixed(2)+" / "+product.base_weight_grams+" g\nஎந்த எடை வேண்டும்? 100 g, 200 g, 250 g, 500 g அல்லது 1 kg என்று அனுப்புங்கள்.",conversationId,"FMStore");return;
+  }
+  if(shopState.step==="weight"&&!selection&&body){
+    const kg=body.toLowerCase().match(/(\d+(?:\.\d+)?)\s*(?:kg|கிலோ)/);
+    const number=Number((body.match(/\d+(?:\.\d+)?/)||[])[0]||0);
+    const grams=kg?Number(kg[1])*1000:number;
+    if(!Number.isFinite(grams)||grams<50||grams>5000){await sendWhatsAppText(env,value.from,"சரியான எடையை அனுப்புங்கள். உதாரணம்: 200 g அல்லது 1 kg.",conversationId,"FMStore");return;}
+    shopState.selectedWeightGrams=Math.round(grams);shopState.step="quantity";await saveFmsSession(env,conversationId,shopState);
+    await sendWhatsAppText(env,value.from,"எடை: "+shopState.selectedWeightGrams+" g. எத்தனை பாக்கெட் வேண்டும்? எண்ணிக்கையை அனுப்புங்கள்.",conversationId,"FMStore");return;
   }
   if(shopState.step==="quantity"&&!selection&&body){
     const qty=Number(body.match(/^\s*(\d{1,3})\s*$/)?.[1]||0);
     if(!Number.isInteger(qty)||qty<1||qty>100){await sendWhatsAppText(env,value.from,"சரியான Quantity (1 முதல் 100 வரை) அனுப்புங்கள்.",conversationId,"FMStore");return;}
-    const existing=(shopState.cart||[]).find(x=>x.productId===shopState.selectedProductId);
-    if(existing)existing.quantity+=qty;else shopState.cart=[...(shopState.cart||[]),{productId:shopState.selectedProductId,quantity:qty}];
-    shopState.step="cart";delete shopState.selectedProductId;await sendFmsCart(env,value,conversationId,shopState);return;
+    const existing=(shopState.cart||[]).find(x=>x.productId===shopState.selectedProductId&&x.weightGrams===shopState.selectedWeightGrams);
+    if(existing)existing.quantity+=qty;else shopState.cart=[...(shopState.cart||[]),{productId:shopState.selectedProductId,weightGrams:shopState.selectedWeightGrams||500,quantity:qty}];
+    shopState.step="cart";delete shopState.selectedProductId;delete shopState.selectedWeightGrams;await sendFmsCart(env,value,conversationId,shopState);return;
   }
   if(selection==="fms_menu_orders"){
-    await sendWhatsAppText(env,value.from,"உங்கள் FMStore Order Reference Number-ஐ அனுப்புங்கள். Order மற்றும் payment நிலையைச் சரிபார்க்க உதவுகிறோம்.",conversationId,"FMStore");
+    await saveFmsSession(env,conversationId,{step:"lookup_order",division:shopState.division||"masala",cart:[]});
+    await sendWhatsAppText(env,value.from,"உங்கள் FMStore Order Reference Number-ஐ அனுப்புங்கள். Order மற்றும் payment நிலையைச் சரிபார்க்கிறோம்.",conversationId,"FMStore");
     return;
+  }
+  if(shopState.step==="lookup_order"&&!selection&&body){
+    const ref=body.trim().toUpperCase();
+    const order=await env.DB.prepare("SELECT reference,customer_name,customer_phone,total_paise,status,payment_status,created_at FROM fms_orders WHERE reference=?").bind(ref).first();
+    if(!order||String(order.customer_phone).replace(/\\D/g,"")!==String(value.from||"").replace(/\\D/g,"")){
+      await sendWhatsAppText(env,value.from,"இந்த Reference Number-க்கு உங்கள் WhatsApp எண்ணில் Order கிடைக்கவில்லை. Reference-ஐ சரிபார்த்து மீண்டும் அனுப்புங்கள் அல்லது FMStore குழுவைத் தொடர்புகொள்ளுங்கள்.",conversationId,"FMStore");return;
+    }
+    await env.DB.prepare("DELETE FROM fms_whatsapp_sessions WHERE conversation_id=?").bind(conversationId).run();
+    await sendWhatsAppText(env,value.from,"📦 FMStore Order Status\\nReference: "+order.reference+"\\nOrder: "+order.status+"\\nPayment: "+order.payment_status+"\\nTotal: ₹"+(order.total_paise/100).toFixed(2)+"\\nDate: "+order.created_at+(order.payment_status==="paid"?"\\nஉங்கள் கட்டணம் பெறப்பட்டுள்ளது.":"\\nPayment இன்னும் உறுதி செய்யப்படவில்லை."),conversationId,"FMStore");return;
   }
   if(selection==="fms_menu_support"){
     await env.DB.prepare("INSERT INTO fms_whatsapp_enquiries(id,conversation_id,customer_phone,category,message) VALUES(?,?,?,?,?)").bind(id("fqe"),conversationId,String(value.from||""),"support","Customer requested FMStore support").run();
