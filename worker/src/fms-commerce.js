@@ -251,8 +251,14 @@ export async function handleFmsCommerce(request,env,path,session){
  if(path==="/api/fms/orders"&&request.method==="GET"){
   if(!session)return json({error:"Sign in required"},401);
   const search=String(url.searchParams.get("search")||"").trim().slice(0,100);
-  const {results}=await env.DB.prepare("SELECT id,reference,customer_name,customer_phone,division,total_paise,status,payment_status,created_at FROM fms_orders WHERE (?='' OR reference LIKE ? OR customer_phone LIKE ? OR customer_name LIKE ?) ORDER BY created_at DESC LIMIT 200").bind(search,"%"+search+"%","%"+search+"%","%"+search+"%").all();
-  return json({orders:results});
+  const payment=String(url.searchParams.get("payment")||"").trim();
+  const limit=Math.min(500,Math.max(1,Number(url.searchParams.get("limit")||200)));
+  const offset=Math.max(0,Number(url.searchParams.get("offset")||0));
+  const where="WHERE (?='' OR reference LIKE ? OR invoice_number LIKE ? OR customer_phone LIKE ? OR customer_name LIKE ?) AND (?='' OR payment_status=?)";
+  const args=[search,"%"+search+"%","%"+search+"%","%"+search+"%","%"+search+"%",payment,payment];
+  const total=await env.DB.prepare("SELECT COUNT(*) AS total FROM fms_orders "+where).bind(...args).first();
+  const {results}=await env.DB.prepare("SELECT id,reference,invoice_number,customer_name,customer_phone,customer_address,division,subtotal_paise,total_paise,currency,status,payment_status,razorpay_order_id,razorpay_payment_id,source,created_at,updated_at FROM fms_orders "+where+" ORDER BY created_at DESC LIMIT ? OFFSET ?").bind(...args,limit,offset).all();
+  return json({orders:results,total:Number(total?.total||0),limit,offset,retention:"Invoice records are retained in D1."});
  }
  if(path==="/api/fms/products"&&request.method==="GET"){
   if(!session)return json({error:"Sign in required"},401);
