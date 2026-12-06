@@ -502,6 +502,37 @@ async function handle(request,env) {
       const {results}=await env.DB.prepare("SELECT id,conversation_id,short_url,amount_paise,currency,description,status,customer_phone,created_at FROM crm_payments ORDER BY created_at DESC LIMIT 100").all();
       return json({payments:results||[]});
     }
+    if(path==="/api/anunoor/products"&&request.method==="GET"){
+      const {results}=await env.DB.prepare("SELECT id,sku,name,category,brand,gender,size,color,quantity,cost_paise,price_paise FROM anunoor_products ORDER BY category,name,size").all();
+      return json({products:results||[]});
+    }
+    if(path==="/api/anunoor/products"&&request.method==="POST"){
+      let data;try{data=await request.json()}catch{return json({error:"Invalid JSON"},400)}
+      const name=String(data.name||"").trim().slice(0,120),category=String(data.category||"").trim().slice(0,60),size=String(data.size||"").trim().slice(0,20);
+      const quantity=Number(data.quantity??0),price=Number(data.price??0),cost=Number(data.cost??0);
+      if(!name||!category||!size||!Number.isInteger(quantity)||quantity<0||!Number.isFinite(price)||price<0||!Number.isFinite(cost)||cost<0)return json({error:"Enter product, category, size, valid stock and INR prices."},400);
+      const productId=id("anu"),sku=String(data.sku||("ANU-"+crypto.randomUUID().slice(0,8).toUpperCase())).trim().slice(0,40);
+      try{
+        await env.DB.prepare("INSERT INTO anunoor_products(id,sku,name,category,brand,gender,size,color,quantity,cost_paise,price_paise) VALUES(?,?,?,?,?,?,?,?,?,?,?)")
+          .bind(productId,sku,name,category,String(data.brand||"").trim().slice(0,80),String(data.gender||"Unisex").slice(0,20),size,String(data.color||"").trim().slice(0,40),quantity,Math.round(cost*100),Math.round(price*100)).run();
+        if(quantity>0)await env.DB.prepare("INSERT INTO anunoor_stock_movements(id,product_id,movement_type,quantity,note,created_by) VALUES(?,?,'opening',?,'Opening stock',?)").bind(id("stk"),productId,quantity,session.sub).run();
+      }catch(error){return json({error:String(error?.message||"Could not save product")},409)}
+      return json({ok:true,id:productId,sku});
+    }
+    if(/^\/api\/anunoor\/products\/[^/]+\/stock$/.test(path)&&request.method==="POST"){
+      let data;try{data=await request.json()}catch{return json({error:"Invalid JSON"},400)}
+      const productId=decodeURIComponent(path.split("/")[4]),quantity=Number(data.quantity),type=String(data.type||"add"),note=String(data.note||"").trim().slice(0,160);
+      if(!Number.isInteger(quantity)||quantity<=0||!["add","remove"].includes(type))return json({error:"Enter valid stock quantity."},400);
+      const product=await env.DB.prepare("SELECT quantity FROM anunoor_products WHERE id=?").bind(productId).first();
+      if(!product)return json({error:"Product not found."},404);
+      const next=type==="add"?Number(product.quantity)+quantity:Number(product.quantity)-quantity;
+      if(next<0)return json({error:"Stock cannot become negative."},400);
+      await env.DB.batch([
+        env.DB.prepare("UPDATE anunoor_products SET quantity=?,updated_at=datetime('now') WHERE id=?").bind(next,productId),
+        env.DB.prepare("INSERT INTO anunoor_stock_movements(id,product_id,movement_type,quantity,note,created_by) VALUES(?,?,?,?,?,?)").bind(id("stk"),productId,type,quantity,note,session.sub)
+      ]);
+      return json({ok:true,quantity:next});
+    }
     if(request.method==="POST"&&/^\/api\/conversations\/[^/]+\/invoice$/.test(path)){
       const match=path.match(/^\/api\/conversations\/([^/]+)\/invoice$/),conversationId=decodeURIComponent(match[1]);
       let data;try{data=await request.json()}catch{return json({error:"Invalid JSON"},400)}
