@@ -144,6 +144,24 @@ export async function handleFmsCommerce(request,env,path,session){
   try{await sendWhatsAppText(env,phone,"FMStore order received. Reference: "+reference+". Total: "+rupees(total)+". Complete payment using the secure checkout link in your order page. We will update you after payment verification.");}catch(e){console.warn("Order WhatsApp notification not sent",e.message)}
   return json({ok:true,orderId,reference,totalPaise:total,currency:"INR",items},201);
  }
+ const detailMatch=path.match(/^\/api\/fms\/orders\/([^/]+)$/);
+ if(detailMatch&&request.method==="GET"){
+  if(!session)return json({error:"Sign in required"},401);
+  const order=await getOrder(env,decodeURIComponent(detailMatch[1]));if(!order)return json({error:"Order not found"},404);
+  const {results:items}=await env.DB.prepare("SELECT product_name,sku,unit,quantity,weight_grams,unit_price_paise,line_total_paise FROM fms_order_items WHERE order_id=? ORDER BY rowid").bind(order.id).all();
+  const {results:events}=await env.DB.prepare("SELECT event_type,payment_id,created_at FROM fms_payment_events WHERE order_id=? ORDER BY created_at DESC").bind(order.id).all();
+  return json({order,items,paymentEvents:events});
+ }
+ const statusMatch=path.match(/^\/api\/fms\/orders\/([^/]+)\/status$/);
+ if(statusMatch&&request.method==="PATCH"){
+  if(!session)return json({error:"Sign in required"},401);
+  let data;try{data=await request.json()}catch{return json({error:"Invalid JSON"},400)}
+  const allowed=["new","confirmed","processing","shipped","delivered","cancelled","pending_payment","payment_link_failed"];
+  if(!allowed.includes(String(data.status)))return json({error:"Invalid order status"},400);
+  const order=await getOrder(env,decodeURIComponent(statusMatch[1]));if(!order)return json({error:"Order not found"},404);
+  await env.DB.prepare("UPDATE fms_orders SET status=?,updated_at=datetime('now') WHERE id=?").bind(String(data.status),order.id).run();
+  return json({ok:true,status:String(data.status)});
+ }
  const payMatch=path.match(/^\/api\/fms\/orders\/([^/]+)\/payment$/);
  if(payMatch&&request.method==="POST"){
   const order=await getOrder(env,decodeURIComponent(payMatch[1]));if(!order)return json({error:"Order not found"},404);
@@ -198,7 +216,8 @@ export async function handleFmsCommerce(request,env,path,session){
  }
  if(path==="/api/fms/orders"&&request.method==="GET"){
   if(!session)return json({error:"Sign in required"},401);
-  const {results}=await env.DB.prepare("SELECT id,reference,customer_name,customer_phone,division,total_paise,status,payment_status,created_at FROM fms_orders ORDER BY created_at DESC LIMIT 100").all();
+  const search=String(url.searchParams.get("search")||"").trim().slice(0,100);
+  const {results}=await env.DB.prepare("SELECT id,reference,customer_name,customer_phone,division,total_paise,status,payment_status,created_at FROM fms_orders WHERE (?='' OR reference LIKE ? OR customer_phone LIKE ? OR customer_name LIKE ?) ORDER BY created_at DESC LIMIT 200").bind(search,"%"+search+"%","%"+search+"%","%"+search+"%").all();
   return json({orders:results});
  }
  if(path==="/api/fms/products"&&request.method==="GET"){
