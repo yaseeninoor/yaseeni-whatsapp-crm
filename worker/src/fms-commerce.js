@@ -4,26 +4,34 @@ const uid = (p)=>p+"_"+crypto.randomUUID();
 const money = (n)=>Math.round(Number(n)*100)/100;
 async function init(env){
  await env.DB.batch([
-  env.DB.prepare("CREATE TABLE IF NOT EXISTS fms_products(id TEXT PRIMARY KEY,division TEXT NOT NULL,name TEXT NOT NULL,sku TEXT UNIQUE,description TEXT,unit TEXT NOT NULL DEFAULT 'piece',price_paise INTEGER NOT NULL,stock_qty INTEGER NOT NULL DEFAULT 0,is_active INTEGER NOT NULL DEFAULT 1,created_at TEXT NOT NULL DEFAULT(datetime('now')))"),
+  env.DB.prepare("CREATE TABLE IF NOT EXISTS fms_products(id TEXT PRIMARY KEY,division TEXT NOT NULL,name TEXT NOT NULL,sku TEXT UNIQUE,description TEXT,unit TEXT NOT NULL DEFAULT 'piece',price_paise INTEGER NOT NULL,base_weight_grams INTEGER NOT NULL DEFAULT 500,price_ready INTEGER NOT NULL DEFAULT 1,stock_qty INTEGER NOT NULL DEFAULT 0,is_active INTEGER NOT NULL DEFAULT 1,created_at TEXT NOT NULL DEFAULT(datetime('now')))"),
   env.DB.prepare("CREATE TABLE IF NOT EXISTS fms_orders(id TEXT PRIMARY KEY,reference TEXT NOT NULL UNIQUE,customer_name TEXT NOT NULL,customer_phone TEXT NOT NULL,customer_address TEXT,division TEXT NOT NULL,subtotal_paise INTEGER NOT NULL,total_paise INTEGER NOT NULL,currency TEXT NOT NULL DEFAULT 'INR',status TEXT NOT NULL DEFAULT 'pending_payment',payment_status TEXT NOT NULL DEFAULT 'unpaid',razorpay_order_id TEXT,razorpay_payment_id TEXT,invoice_number TEXT UNIQUE,source TEXT NOT NULL DEFAULT 'web',created_at TEXT NOT NULL DEFAULT(datetime('now')),updated_at TEXT NOT NULL DEFAULT(datetime('now')))"),
-  env.DB.prepare("CREATE TABLE IF NOT EXISTS fms_order_items(id TEXT PRIMARY KEY,order_id TEXT NOT NULL REFERENCES fms_orders(id) ON DELETE CASCADE,product_id TEXT NOT NULL,product_name TEXT NOT NULL,sku TEXT,unit TEXT NOT NULL,quantity INTEGER NOT NULL,unit_price_paise INTEGER NOT NULL,line_total_paise INTEGER NOT NULL)"),
+  env.DB.prepare("CREATE TABLE IF NOT EXISTS fms_order_items(id TEXT PRIMARY KEY,order_id TEXT NOT NULL REFERENCES fms_orders(id) ON DELETE CASCADE,product_id TEXT NOT NULL,product_name TEXT NOT NULL,sku TEXT,unit TEXT NOT NULL,quantity INTEGER NOT NULL,weight_grams INTEGER NOT NULL DEFAULT 500,unit_price_paise INTEGER NOT NULL,line_total_paise INTEGER NOT NULL)"),
   env.DB.prepare("CREATE TABLE IF NOT EXISTS fms_payment_events(id TEXT PRIMARY KEY,order_id TEXT NOT NULL,event_type TEXT NOT NULL,payment_id TEXT,payload_json TEXT,created_at TEXT NOT NULL DEFAULT(datetime('now')))"),
   env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_fms_orders_created ON fms_orders(created_at DESC)")
  ]);
+ const productCols=await env.DB.prepare("PRAGMA table_info(fms_products)").all();
+ const productColNames=new Set((productCols.results||[]).map(x=>x.name));
+ if(!productColNames.has("base_weight_grams"))await env.DB.prepare("ALTER TABLE fms_products ADD COLUMN base_weight_grams INTEGER NOT NULL DEFAULT 500").run();
+ if(!productColNames.has("price_ready"))await env.DB.prepare("ALTER TABLE fms_products ADD COLUMN price_ready INTEGER NOT NULL DEFAULT 1").run();
+ const itemCols=await env.DB.prepare("PRAGMA table_info(fms_order_items)").all();
+ if(!(itemCols.results||[]).some(x=>x.name==="weight_grams"))await env.DB.prepare("ALTER TABLE fms_order_items ADD COLUMN weight_grams INTEGER NOT NULL DEFAULT 500").run();
+ await env.DB.prepare("UPDATE fms_products SET price_ready=0,price_paise=0 WHERE sku<>'FMS-MAS-005' AND division='masala'").run();
+ await env.DB.prepare("UPDATE fms_products SET price_ready=1,price_paise=10000,base_weight_grams=500,unit='g' WHERE sku='FMS-MAS-005'").run();
  const count=await env.DB.prepare("SELECT COUNT(*) AS n FROM fms_products").first();
  if(!Number(count?.n||0)){
   const rows=[
-   ["masala","Chicken Masala","FMS-MAS-001","100 g / 500 g / 1 kg",3000,"gram pack"],
-   ["masala","Chicken Gravy Masala","FMS-MAS-002","500 g / 1 kg",18000,"gram pack"],
-   ["masala","Red Chilli Powder","FMS-MAS-003","500 g / 1 kg",37000,"gram pack"],
-   ["masala","Coriander Powder","FMS-MAS-004","1 kg",35000,"gram pack"],
-   ["masala","Fish Masala","FMS-MAS-005","100 g / 500 g / 1 kg",10000,"gram pack"],
-   ["masala","Mutton Masala","FMS-MAS-006","1 kg",30000,"gram pack"],
+   ["masala","Chicken Masala","FMS-MAS-001","100 g / 200 g / 250 g / 500 g / 1 kg · price pending",0,"g"],
+   ["masala","Chicken Gravy Masala","FMS-MAS-002","100 g / 200 g / 250 g / 500 g / 1 kg · price pending",0,"g"],
+   ["masala","Red Chilli Powder","FMS-MAS-003","100 g / 200 g / 250 g / 500 g / 1 kg · price pending",0,"g"],
+   ["masala","Coriander Powder","FMS-MAS-004","100 g / 200 g / 250 g / 500 g / 1 kg · price pending",0,"g"],
+   ["masala","Fish Masala","FMS-MAS-005","₹100 per 500 g · choose your weight",10000,"g"],
+   ["masala","Mutton Masala","FMS-MAS-006","100 g / 200 g / 250 g / 500 g / 1 kg · price pending",0,"g"],
    ["garments","Men's T-Shirt","FMS-GAR-001","Sizes S–XXL; colour options to be confirmed",49900,"piece"],
    ["garments","Women's Kurti","FMS-GAR-002","Sizes and colours to be confirmed",69900,"piece"],
    ["garments","Jeans","FMS-GAR-003","Waist sizes to be confirmed",89900,"piece"]
   ];
-  for(const [division,name,sku,description,price,unit] of rows) await env.DB.prepare("INSERT OR IGNORE INTO fms_products(id,division,name,sku,description,price_paise,unit,stock_qty) VALUES(?,?,?,?,?,?,?,0)").bind(uid("prd"),division,name,sku,description,price,unit).run();
+  for(const [division,name,sku,description,price,unit] of rows) await env.DB.prepare("INSERT OR IGNORE INTO fms_products(id,division,name,sku,description,price_paise,unit,stock_qty,price_ready,base_weight_grams) VALUES(?,?,?,?,?,?,?,0,?,500)").bind(uid("prd"),division,name,sku,description,price,unit,sku==="FMS-MAS-005"?1:0).run();
  }
 }
 function refNo(){
