@@ -274,7 +274,7 @@ export async function handleFmsCommerce(request,env,path,session){
   try{await env.DB.prepare("INSERT INTO fms_products(id,division,name,sku,description,unit,price_paise,base_weight_grams,price_ready,stock_qty,is_active) VALUES(?,?,?,?,?,?,?,?,?,?,1)").bind(productId,division,name,sku,description,unit,price,weight,d.price_ready?1:0,stock).run()}catch(e){return json({error:e.message.includes("UNIQUE")?"This SKU already exists. Use a unique SKU.":e.message},409)}
   return json({ok:true,id:productId});
  }
- const productMatch=path.match(/^\\/api\\/fms\\/products\\/([^/]+)$/);
+ const productMatch=path.match(/^\/api\/fms\/products\/([^/]+)$/);
  if(productMatch&&request.method==="PATCH"){
   if(!session)return json({error:"Sign in required"},401);
   let d;try{d=await request.json()}catch{return json({error:"Invalid JSON"},400)}
