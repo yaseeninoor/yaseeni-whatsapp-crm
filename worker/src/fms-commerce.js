@@ -134,10 +134,12 @@ export async function handleFmsCommerce(request,env,path,session){
   if(!name||!/^\+?[0-9 ()-]{8,20}$/.test(phone)||!["masala","garments"].includes(division)||!Array.isArray(data.items)||!data.items.length||data.items.length>20)return json({error:"Enter customer name, valid phone, division and at least one item"},400);
   const orderId=uid("ord"),reference=refNo();let total=0,items=[];
   for(const line of data.items){
-   const product=await env.DB.prepare("SELECT id,division,name,sku,unit,price_paise FROM fms_products WHERE id=? AND is_active=1").bind(String(line.productId||"")).first();
+   const product=await env.DB.prepare("SELECT id,division,name,sku,unit,price_paise,price_ready,base_weight_grams FROM fms_products WHERE id=? AND is_active=1").bind(String(line.productId||"")).first();
    const qty=Math.floor(Number(line.quantity));
    if(!product||product.division!==division||!Number.isInteger(qty)||qty<1||qty>100)return json({error:"Invalid product or quantity"},400);
-   const lineTotal=product.price_paise*qty;total+=lineTotal;items.push({...product,quantity:qty,lineTotal});
+   if(!Number(product.price_ready))return json({error:product.name+" price is pending. Please contact FMStore."},409);
+   const weightGrams=500,lineUnit=Math.round(product.price_paise*weightGrams/Number(product.base_weight_grams||500));
+   const lineTotal=lineUnit*qty;total+=lineTotal;items.push({...product,quantity:qty,weightGrams,selectedUnitPrice:lineUnit,lineTotal});
   }
   await env.DB.prepare("INSERT INTO fms_orders(id,reference,customer_name,customer_phone,customer_address,division,subtotal_paise,total_paise,invoice_number,source) VALUES(?,?,?,?,?,?,?,?,?,'web')").bind(orderId,reference,name,phone,address,division,total,total,reference).run();
   for(const item of items)await env.DB.prepare("INSERT INTO fms_order_items(id,order_id,product_id,product_name,sku,unit,quantity,weight_grams,unit_price_paise,line_total_paise) VALUES(?,?,?,?,?,?,?,?,?,?)").bind(uid("itm"),orderId,item.id,item.name,item.sku,String(item.weightGrams)+" g",item.quantity,item.weightGrams,item.selectedUnitPrice,item.lineTotal).run();
