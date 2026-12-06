@@ -39,6 +39,7 @@ async function ensureCrmFeatures(env) {
   ]);
 }
 
+function hex(bytes){return Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,"0")).join("");}
 function makeInvoicePdf(lines){
   const clean=v=>String(v??"").normalize("NFKD").replace(/[^\x20-\x7E]/g,"?").replace(/\\/g,"\\\\").replace(/\(/g,"\\(").replace(/\)/g,"\\)");
   const commands=["BT","/F1 18 Tf","50 790 Td","("+clean(lines[0])+") Tj","/F1 10 Tf"];
