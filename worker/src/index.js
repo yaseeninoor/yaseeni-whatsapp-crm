@@ -1,4 +1,4 @@
-import { handleFmsCommerce, createFmsWhatsAppCheckout } from "./fms-commerce.js";
+import { handleFmsCommerce, createFmsWhatsAppCheckout, sendFmsInvoiceToWhatsAppByReference } from "./fms-commerce.js";
 const json = (data, status = 200, headers = {}) =>
   new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...headers } });
 const enc = new TextEncoder();
@@ -310,6 +310,37 @@ async function runAutoReply(env, value, conversationId) {
   const sessionRow=await env.DB.prepare("SELECT state_json FROM fms_whatsapp_sessions WHERE conversation_id=?").bind(conversationId).first();
   let shopState={step:"",division:"masala",page:0,cart:[]};
   try{if(sessionRow?.state_json)shopState={...shopState,...JSON.parse(sessionRow.state_json)}}catch{}
+
+  // Invoice recovery is available from any chat message, not only the Orders menu.
+  const invoiceIntent=/(invoice|pdf|receipt|bill|ரசீது|இன்வாய்ஸ்|பில்|பணம் செலுத்திய|order status|payment status)/i.test(body);
+  const refMatch=body.toUpperCase().match(/FMS-\\d{8}-[A-Z0-9]{6}/);
+  if(shopState.step==="invoice_customer_name"&&!selection&&body){
+    const result=await sendFmsInvoiceToWhatsAppByReference(env,value.from,shopState.invoiceReference,body);
+    if(result.ok){
+      await env.DB.prepare("DELETE FROM fms_whatsapp_sessions WHERE conversation_id=?").bind(conversationId).run();
+      await sendWhatsAppText(env,value.from,"✅ வாடிக்கையாளர் விவரங்கள் சரிபார்க்கப்பட்டன. உங்கள் PDF Invoice இணைக்கப்பட்டுள்ளது.\\n\\nReference: "+result.reference+"\\nPayment: "+String(result.paymentStatus).toUpperCase()+"\\nOrder: "+result.status+"\\nமொத்தம்: "+result.total+"\\n\\nFM ANU NOOR-ஐத் தேர்ந்தெடுத்ததற்கு நன்றி! உதவிக்கு WhatsApp-ல் எங்களைத் தொடர்புகொள்ளலாம்: https://wa.me/919360752255",conversationId,"FMStore");
+    }else if(result.reason==="name_mismatch"){
+      await sendWhatsAppText(env,value.from,"நீங்கள் அளித்த Customer Name, இந்த Reference Number-ல் உள்ள பெயருடன் பொருந்தவில்லை. Invoice பாதுகாப்பிற்காக அனுப்பப்படவில்லை. Order செய்தபோது பயன்படுத்திய முழுப் பெயரை மீண்டும் அனுப்புங்கள்.",conversationId,"FMStore");
+    }else{
+      await env.DB.prepare("DELETE FROM fms_whatsapp_sessions WHERE conversation_id=?").bind(conversationId).run();
+      await sendWhatsAppText(env,value.from,"இந்த Reference Number உங்கள் WhatsApp எண்ணுடன் பொருந்தவில்லை. Reference Number மற்றும் பதிவு செய்த WhatsApp எண்ணைச் சரிபார்க்கவும். உதவிக்கு https://wa.me/919360752255",conversationId,"FMStore");
+    }
+    return;
+  }
+  if(shopState.step==="invoice_reference"&&!selection&&body){
+    const supplied=body.toUpperCase().match(/FMS-\\d{8}-[A-Z0-9]{6}/);
+    if(!supplied){await sendWhatsAppText(env,value.from,"சரியான Reference Number அனுப்புங்கள். உதாரணம்: FMS-20261206-ABC123",conversationId,"FMStore");return;}
+    shopState.invoiceReference=supplied[0];shopState.step="invoice_customer_name";await saveFmsSession(env,conversationId,shopState);
+    await sendWhatsAppText(env,value.from,"நன்றி. இப்போது Order செய்தபோது பதிவு செய்த Customer Name-ஐ முழுமையாக அனுப்புங்கள். பெயரும் WhatsApp எண்ணும் சரிபார்த்த பிறகு PDF Invoice அனுப்பப்படும்.",conversationId,"FMStore");return;
+  }
+  if(refMatch){
+    shopState.invoiceReference=refMatch[0];shopState.step="invoice_customer_name";await saveFmsSession(env,conversationId,shopState);
+    await sendWhatsAppText(env,value.from,"Reference Number கிடைத்தது: "+refMatch[0]+"\\nபாதுகாப்பிற்காக, Order செய்தபோது பதிவு செய்த Customer Name-ஐ அனுப்புங்கள். சரிபார்த்த பிறகு PDF Invoice அனுப்பப்படும்.",conversationId,"FMStore");return;
+  }
+  if(invoiceIntent&&!selection&&shopState.step!=="invoice_customer_name"&&shopState.step!=="invoice_reference"){
+    shopState.step="invoice_reference";await saveFmsSession(env,conversationId,shopState);
+    await sendWhatsAppText(env,value.from,"உங்கள் PDF Invoice பெற, Order Reference Number-ஐ அனுப்புங்கள். உதாரணம்: FMS-20261206-ABC123",conversationId,"FMStore");return;
+  }
   if(selection==="fms_menu_masala"||selection==="fms_menu_garments"){
     shopState={step:"catalog",division:selection==="fms_menu_masala"?"masala":"garments",page:0,cart:[]};
     await sendFmsProducts(env,value,conversationId,shopState);return;
