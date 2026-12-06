@@ -34,6 +34,7 @@ async function ensureCrmFeatures(env) {
     env.DB.prepare("CREATE TABLE IF NOT EXISTS followup_reminders (id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL, admin_username TEXT NOT NULL, note TEXT NOT NULL, due_at TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', created_at TEXT NOT NULL DEFAULT (datetime('now')), completed_at TEXT)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS crm_notifications (id TEXT PRIMARY KEY, title TEXT NOT NULL, body TEXT NOT NULL, sender_name TEXT, sender_phone TEXT, conversation_id TEXT, business TEXT NOT NULL DEFAULT 'WhatsApp', created_at TEXT NOT NULL DEFAULT (datetime('now')), read_at TEXT)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS push_subscriptions (id TEXT PRIMARY KEY, admin_username TEXT NOT NULL, endpoint TEXT NOT NULL UNIQUE, p256dh TEXT NOT NULL, auth TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')))"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS crm_payments (id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL, reference_id TEXT NOT NULL UNIQUE, payment_link_id TEXT UNIQUE, short_url TEXT, amount_paise INTEGER NOT NULL, currency TEXT NOT NULL DEFAULT 'INR', description TEXT, status TEXT NOT NULL DEFAULT 'created', customer_phone TEXT, razorpay_payload TEXT, created_by TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL DEFAULT (datetime('now')))"),
   ]);
 }
 
@@ -347,6 +348,20 @@ async function saveIncomingMessage(env, value) {
 }
 async function handle(request,env) {
   const url=new URL(request.url), path=url.pathname;
+  if(request.method==="POST"&&path==="/api/razorpay/webhook"){
+    const raw=await request.text(),signature=request.headers.get("x-razorpay-signature")||"",secret=String(env.RAZORPAY_WEBHOOK_SECRET||"").trim();
+    if(!secret||!signature)return new Response("Invalid signature",{status:401});
+    const key=await crypto.subtle.importKey("raw",enc.encode(secret),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
+    const expected=hex(await crypto.subtle.sign("HMAC",key,enc.encode(raw)));
+    if(signature.length!==expected.length)return new Response("Invalid signature",{status:401});
+    let mismatch=0;for(let i=0;i<signature.length;i++)mismatch|=signature.charCodeAt(i)^expected.charCodeAt(i);
+    if(mismatch)return new Response("Invalid signature",{status:401});
+    let event;try{event=JSON.parse(raw)}catch{return new Response("Invalid JSON",{status:400})}
+    const name=String(event.event||""),entity=event.payload?.payment_link?.entity||{},ref=String(entity.reference_id||"");
+    const status={"payment_link.paid":"paid","payment_link.partially_paid":"partially_paid","payment_link.expired":"expired","payment_link.cancelled":"cancelled"}[name];
+    if(ref&&status)await env.DB.prepare("UPDATE crm_payments SET status=?,razorpay_payload=?,updated_at=datetime('now') WHERE reference_id=?").bind(status,raw,ref).run();
+    return new Response("EVENT_RECEIVED",{status:200});
+  }
   if(request.method==="GET"&&path==="/webhook"){
     const mode=url.searchParams.get("hub.mode")||"";
     const suppliedToken=(url.searchParams.get("hub.verify_token")||"").trim();
@@ -438,6 +453,30 @@ async function handle(request,env) {
     const session=await readSession(request,env);
     if(!session)return json({error:"Unauthorized"},401);
     await ensureCrmFeatures(env);
+    if(request.method==="POST"&&/^\/api\/conversations\/[^/]+\/payment-link$/.test(path)){
+      if(!env.RAZORPAY_KEY_ID||!env.RAZORPAY_KEY_SECRET)return json({error:"Razorpay API keys are not configured."},503);
+      const match=path.match(/^\/api\/conversations\/([^/]+)\/payment-link$/),conversationId=decodeURIComponent(match[1]);
+      let data;try{data=await request.json()}catch{return json({error:"Invalid JSON"},400)}
+      const amount=Number(data.amount),description=String(data.description||"Payment").trim().slice(0,180);
+      if(!Number.isFinite(amount)||amount<=0||amount>10000000||Math.round(amount*100)!==amount*100)return json({error:"Enter a valid INR amount with up to 2 decimals."},400);
+      const customer=await env.DB.prepare("SELECT p.wa_id,p.phone,p.name FROM conversations c JOIN contacts p ON p.id=c.contact_id WHERE c.id=?").bind(conversationId).first();
+      if(!customer?.wa_id)return json({error:"Conversation or WhatsApp recipient not found."},404);
+      const amountPaise=Math.round(amount*100),reference="crm"+crypto.randomUUID().replaceAll("-","").slice(0,30);
+      const auth=btoa(String(env.RAZORPAY_KEY_ID)+":"+String(env.RAZORPAY_KEY_SECRET));
+      const payload={amount:amountPaise,currency:"INR",accept_partial:false,reference_id:reference,description,customer:{name:String(customer.name||"Customer").slice(0,80),contact:String(customer.phone||customer.wa_id).replace(/[^0-9+]/g,"")},notify:{sms:false,email:false},reminder_enable:false};
+      const response=await fetch("https://api.razorpay.com/v1/payment_links",{method:"POST",headers:{authorization:"Basic "+auth,"content-type":"application/json"},body:JSON.stringify(payload)});
+      const result=await response.json().catch(()=>({}));
+      if(!response.ok||!result.short_url)return json({error:result.error?.description||"Razorpay could not create the link."},502);
+      const paymentId=id("pay");
+      await env.DB.prepare("INSERT INTO crm_payments(id,conversation_id,reference_id,payment_link_id,short_url,amount_paise,currency,description,status,customer_phone,razorpay_payload,created_by) VALUES(?,?,?,?,?,?,?,?,'created',?,?,?)").bind(paymentId,conversationId,reference,String(result.id),String(result.short_url),amountPaise,"INR",description,String(customer.phone||customer.wa_id),JSON.stringify(result),session.sub).run();
+      try{await sendWhatsAppText(env,customer.wa_id,"Payment Request\n"+description+"\nAmount: ₹"+amount.toFixed(2)+"\nPay securely: "+result.short_url,conversationId,session.sub)}
+      catch(error){return json({ok:true,paymentId,shortUrl:result.short_url,warning:"Link created; WhatsApp send failed. Share the link manually."})}
+      return json({ok:true,paymentId,shortUrl:result.short_url,amount});
+    }
+    if(request.method==="GET"&&path==="/api/payments"){
+      const {results}=await env.DB.prepare("SELECT id,conversation_id,short_url,amount_paise,currency,description,status,customer_phone,created_at FROM crm_payments ORDER BY created_at DESC LIMIT 100").all();
+      return json({payments:results||[]});
+    }
     const awniyyaStatusMatch=path.match(/^\/api\/awniyya\/enquiries\/([^/]+)$/);
     if(awniyyaStatusMatch&&request.method==="PATCH"){
       let data;try{data=await request.json()}catch{return json({error:"Invalid JSON"},400)}
