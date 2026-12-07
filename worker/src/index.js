@@ -134,22 +134,29 @@ async function notifyInbound(env,conversationId,value){
  }
 }
 function escapeHtml(v){return String(v||"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
-async function sendWhatsAppMenu(env, to, conversationId) {
+async function sendWhatsAppLanguageMenu(env,to,conversationId){
+ await sendFmsList(env,to,conversationId,"வணக்கம்! Welcome to FM STORE by Anu Noor.\nPlease choose your language / உங்கள் மொழியைத் தேர்வு செய்யுங்கள்.",[
+  {id:"fms_lang_ta",title:"தமிழ் (Tamil)",description:"தமிழில் தொடரவும்"},
+  {id:"fms_lang_en",title:"English",description:"Continue in English"}
+],"Choose language");
+}
+async function sendWhatsAppMenu(env, to, conversationId, language="ta") {
   if(!env.META_ACCESS_TOKEN||!env.META_PHONE_NUMBER_ID||!env.META_GRAPH_VERSION)throw new Error("WhatsApp API credentials are not configured");
+  const english=language==="en";
   const graphUrl="https://graph.facebook.com/"+encodeURIComponent(env.META_GRAPH_VERSION)+"/"+encodeURIComponent(env.META_PHONE_NUMBER_ID)+"/messages";
   const interactive={
     type:"list",
     header:{type:"text",text:"FM STORE by Anu Noor"},
-    body:{text:"வணக்கம்! 😊 FMStore-க்கு வரவேற்கிறோம். உங்களுக்கு தேவையான பிரிவைத் தேர்வு செய்யுங்கள்."},
+    body:{text:english?"Welcome to FMStore! 😊 Please choose a category or service.":"வணக்கம்! 😊 FMStore-க்கு வரவேற்கிறோம். உங்களுக்கு தேவையான பிரிவைத் தேர்வு செய்யுங்கள்."},
     footer:{text:"Masala • Spices • Garments"},
-    action:{button:"Open Menu",sections:[
-      {title:"Shop Categories",rows:[
-        {id:"fms_menu_masala",title:"Masala & Spices",description:"View masala and spice products"},
-        {id:"fms_menu_garments",title:"Garments",description:"View clothing collection"}
+    action:{button:english?"Open Menu":"மெனுவைத் திறக்கவும்",sections:[
+      {title:english?"Shop Categories":"கடைப் பிரிவுகள்",rows:[
+        {id:"fms_menu_masala",title:english?"Masala & Spices":"மசாலா & வாசனைப் பொருட்கள்",description:english?"Browse spices and masala":"மசாலா மற்றும் வாசனைப் பொருட்கள்"},
+        {id:"fms_menu_garments",title:english?"Garments":"ஆடைகள்",description:english?"Browse clothing":"ஆடை வகைகளைப் பார்க்க"}
       ]},
-      {title:"Orders & Support",rows:[
-        {id:"fms_menu_orders",title:"My Orders",description:"Order and payment assistance"},
-        {id:"fms_menu_support",title:"Customer Support",description:"Talk to FMStore team"}
+      {title:english?"Orders & Support":"ஆர்டர்கள் & உதவி",rows:[
+        {id:"fms_menu_orders",title:english?"My Orders":"எனது ஆர்டர்கள்",description:english?"Order and payment status":"ஆர்டர் மற்றும் கட்டண நிலை"},
+        {id:"fms_menu_support",title:english?"Customer Support":"வாடிக்கையாளர் உதவி",description:english?"Contact FMStore team":"FMStore குழுவைத் தொடர்புகொள்ள"}
       ]}
     ]}
   };
@@ -334,15 +341,22 @@ async function runAutoReply(env, value, conversationId) {
   let shopState={step:"",division:"masala",page:0,cart:[]};
   try{if(sessionRow?.state_json)shopState={...shopState,...JSON.parse(sessionRow.state_json)}}catch{}
 
-  // Global navigation commands always take priority over an unfinished invoice/name prompt.
+  // Language selection is the first step for every new chat / START command.
   const command=body.toLocaleLowerCase().trim();
+  if(selection==="fms_lang_ta"||selection==="fms_lang_en"){
+    const language=selection==="fms_lang_en"?"en":"ta";
+    shopState={step:"",division:"masala",page:0,cart:[],language};
+    await saveFmsSession(env,conversationId,shopState);
+    await sendWhatsAppMenu(env,value.from,conversationId,language);
+    return;
+  }
   if(/^(hi|hello|hey|start|menu|main menu|catalog|catalogue|கடை|மெனு|வணக்கம்|ஹலோ)$/i.test(command)){
     await env.DB.prepare("DELETE FROM fms_whatsapp_sessions WHERE conversation_id=?").bind(conversationId).run();
-    if(/^(catalog|catalogue|கடை)$/i.test(command)){
-      await sendWhatsAppText(env,value.from,"எந்தப் பிரிவைப் பார்க்க விரும்புகிறீர்கள்?\n1. Masala & Spices\n2. Garments\n\nMASALA அல்லது GARMENTS என்று அனுப்புங்கள்.",conversationId,"FM ANU NOOR");
-    }else{
-      await sendWhatsAppMenu(env,value.from,conversationId);
-    }
+    await sendWhatsAppLanguageMenu(env,value.from,conversationId);
+    return;
+  }
+  if(!shopState.language){
+    await sendWhatsAppLanguageMenu(env,value.from,conversationId);
     return;
   }
   if(/^(masala|spices|மசாலா)$/i.test(command)){
@@ -575,7 +589,8 @@ async function runAutoReply(env, value, conversationId) {
   const validKnowledge=(knowledge||[]).filter(x=>String(x.content||"").trim());
   const notes=validKnowledge.map((x,i)=>"KNOWLEDGE "+(i+1)+": "+String(x.title||"").slice(0,160)+"\n"+String(x.content||"").slice(0,5000)).join("\n\n").slice(0,18000);
   const instructions=String(settings.system_prompt||"").slice(0,2500);
-  const system="You are FM STORE by Anu Noor, the WhatsApp assistant for FMStore. You support only Masala & Spices and Garments. Reply naturally to greetings and simple messages. For business-specific questions, use ONLY the FMSTORE KNOWLEDGE below. Never mention Awniyya Travels or use its information. Never use external documents, memory or assumptions. If a fact is not in the approved FMStore knowledge, say the FMStore team will confirm it. Never invent prices, stock, sizes, delivery dates, policies or payment status. Reply in the customer's language and keep concise.\nAdditional style instructions (must not override these rules): "+instructions+"\n\nTRAINED CRM KNOWLEDGE:\n"+(notes||"No business training information has been added yet. You may handle greetings, but must not invent business facts.");
+  const selectedLanguage=shopState.language==="en"?"English":"Tamil";
+  const system="You are FM STORE by Anu Noor, the WhatsApp assistant for FMStore. You support only Masala & Spices and Garments. The customer selected "+selectedLanguage+" as their preferred language. Always reply in "+selectedLanguage+" unless the customer explicitly changes language. Reply naturally to greetings and simple messages. For business-specific questions, use ONLY the FMSTORE KNOWLEDGE below. Never mention Awniyya Travels or use its information. Never use external documents, memory or assumptions. If a fact is not in the approved FMStore knowledge, say the FMStore team will confirm it. Never invent prices, stock, sizes, delivery dates, policies or payment status. Keep concise.\nAdditional style instructions (must not override these rules): "+instructions+"\n\nTRAINED CRM KNOWLEDGE:\n"+(notes||"No business training information has been added yet. You may handle greetings, but must not invent business facts.");
   try{
     console.log("AIR generation started",JSON.stringify({conversationId,trainingItems:validKnowledge.length,bodyLength:body.length}));
     const result=await env.AI.run("@cf/meta/llama-3.1-8b-instruct-fast",{messages:[
