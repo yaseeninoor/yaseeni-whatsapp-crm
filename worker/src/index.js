@@ -147,7 +147,7 @@ async function sendWhatsAppMenu(env, to, conversationId, language="ta") {
   const interactive={
     type:"list",
     header:{type:"text",text:"FM STORE by Anu Noor"},
-    body:{text:english?"Welcome to FMStore! 😊 Please choose a category or service.":"வணக்கம்! 😊 FMStore-க்கு வரவேற்கிறோம். உங்களுக்கு தேவையான பிரிவைத் தேர்வு செய்யுங்கள்."},
+    body:{text:english?"Welcome to FM STORE by Anu Noor! 😊 View product photos, pack sizes and prices here: https://wa.yaseenis.com/fms-store.html\n\nChoose a category below to continue.":"வணக்கம்! FM STORE by Anu Noor-க்கு வரவேற்கிறோம்! 😊 பொருட்களின் படங்கள், அளவுகள் மற்றும் விலைகளை இங்கே பார்க்கவும்: https://wa.yaseenis.com/fms-store.html\n\nதொடர கீழே ஒரு பிரிவைத் தேர்வு செய்யுங்கள்."},
     footer:{text:"Masala • Spices • Garments"},
     action:{button:english?"Open Menu":"மெனுவைத் திறக்கவும்",sections:[
       {title:english?"Shop Categories":"கடைப் பிரிவுகள்",rows:[
