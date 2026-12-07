@@ -14,10 +14,20 @@ async function init(env){
  const productColNames=new Set((productCols.results||[]).map(x=>x.name));
  if(!productColNames.has("base_weight_grams"))await env.DB.prepare("ALTER TABLE fms_products ADD COLUMN base_weight_grams INTEGER NOT NULL DEFAULT 500").run();
  if(!productColNames.has("price_ready"))await env.DB.prepare("ALTER TABLE fms_products ADD COLUMN price_ready INTEGER NOT NULL DEFAULT 1").run();
+ if(!productColNames.has("image_url"))await env.DB.prepare("ALTER TABLE fms_products ADD COLUMN image_url TEXT").run();
  const itemCols=await env.DB.prepare("PRAGMA table_info(fms_order_items)").all();
  if(!(itemCols.results||[]).some(x=>x.name==="weight_grams"))await env.DB.prepare("ALTER TABLE fms_order_items ADD COLUMN weight_grams INTEGER NOT NULL DEFAULT 500").run();
- await env.DB.prepare("UPDATE fms_products SET price_ready=0,price_paise=0 WHERE sku<>'FMS-MAS-005'").run();
- await env.DB.prepare("UPDATE fms_products SET price_ready=1,price_paise=10000,base_weight_grams=500,unit='g' WHERE sku='FMS-MAS-005'").run();
+ const sampleProducts=[
+  ["FMS-MAS-001",3000,100,"https://images.pexels.com/photos/5504609/pexels-photo-5504609.jpeg?auto=compress&cs=tinysrgb&w=900"],
+  ["FMS-MAS-002",3600,100,"https://images.pexels.com/photos/6690935/pexels-photo-6690935.jpeg?auto=compress&cs=tinysrgb&w=900"],
+  ["FMS-MAS-003",7400,100,"https://images.pexels.com/photos/5078584/pexels-photo-5078584.jpeg?auto=compress&cs=tinysrgb&w=900"],
+  ["FMS-MAS-004",3500,100,"https://images.pexels.com/photos/7491895/pexels-photo-7491895.jpeg?auto=compress&cs=tinysrgb&w=900"],
+  ["FMS-MAS-005",10000,100,"https://images.pexels.com/photos/5336701/pexels-photo-5336701.jpeg?auto=compress&cs=tinysrgb&w=900"],
+  ["FMS-MAS-006",3000,100,"https://images.pexels.com/photos/6444313/pexels-photo-6444313.jpeg?auto=compress&cs=tinysrgb&w=900"]
+ ];
+ for(const [sku,price,base,image] of sampleProducts){
+  await env.DB.prepare("UPDATE fms_products SET price_paise=?,base_weight_grams=?,unit='g',price_ready=1,image_url=COALESCE(NULLIF(image_url,''),?) WHERE sku=?").bind(price,base,image,sku).run();
+ }
  const count=await env.DB.prepare("SELECT COUNT(*) AS n FROM fms_products").first();
  if(!Number(count?.n||0)){
   const rows=[
@@ -154,7 +164,7 @@ export async function handleFmsCommerce(request,env,path,session){
  const url=new URL(request.url);
  if(path==="/api/fms/catalog"&&request.method==="GET"){
   const division=url.searchParams.get("division");
-  const {results}=await env.DB.prepare("SELECT id,division,name,sku,description,unit,price_paise,base_weight_grams,price_ready,stock_qty FROM fms_products WHERE is_active=1 AND (? IS NULL OR division=?) ORDER BY division,name").bind(division,division).all();
+  const {results}=await env.DB.prepare("SELECT id,division,name,sku,description,unit,price_paise,base_weight_grams,price_ready,stock_qty,image_url FROM fms_products WHERE is_active=1 AND (? IS NULL OR division=?) ORDER BY division,name").bind(division,division).all();
   return json({products:results,currency:"INR",sample:true});
  }
  if(path==="/api/fms/orders"&&request.method==="POST"){
