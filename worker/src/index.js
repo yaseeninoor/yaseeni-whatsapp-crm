@@ -287,7 +287,7 @@ async function sendFmsList(env,to,conversationId,body,rows,button="Choose"){
  const data=await res.json().catch(()=>({}));if(!res.ok)throw new Error(data.error?.message||"FMStore list send failed");
  if(conversationId){await env.DB.prepare("INSERT INTO messages(id,conversation_id,wa_message_id,direction,message_type,body,status,raw_json) VALUES(?,?,?,'outbound','interactive',?,'sent',?)").bind(id("msg"),conversationId,data.messages?.[0]?.id||null,"FMStore product selection list",JSON.stringify(data)).run();await env.DB.prepare("UPDATE conversations SET last_message_at=datetime('now'),updated_at=datetime('now'),status='open' WHERE id=?").bind(conversationId).run()}
 }
-async function saveFmsSession(env,conversationId,state){await env.DB.prepare("INSERT OR REPLACE INTO fms_whatsapp_sessions(conversation_id,state_json,updated_at) VALUES(?,?,datetime('now'))").bind(conversationId,JSON.stringify(state)).run()}
+async function saveFmsSession(env,conversationId,state){const current=await env.DB.prepare("SELECT state_json FROM fms_whatsapp_sessions WHERE conversation_id=?").bind(conversationId).first();let previous={};try{previous=current?.state_json?JSON.parse(current.state_json):{}}catch{}const merged={...previous,...state,language:state.language||previous.language||"ta"};await env.DB.prepare("INSERT OR REPLACE INTO fms_whatsapp_sessions(conversation_id,state_json,updated_at) VALUES(?,?,datetime('now'))").bind(conversationId,JSON.stringify(merged)).run()}
 async function sendFmsProducts(env,value,conversationId,state){
  const {results}=await env.DB.prepare("SELECT id,name,sku,description,price_paise,price_ready,base_weight_grams,stock_qty FROM fms_products WHERE division=? AND is_active=1 ORDER BY name LIMIT 7 OFFSET ?").bind(state.division,state.page*7).all();
  const rows=(results||[]).map(p=>({id:"fms_product_"+p.id,title:p.name,description:(p.price_ready?"₹"+(p.price_paise/100).toFixed(2)+" / "+p.base_weight_grams+" g":"Price pending")+" · "+(p.stock_qty>0?"Stock "+p.stock_qty:"Ask availability")}));
@@ -361,12 +361,10 @@ async function runAutoReply(env, value, conversationId) {
   }
   if(/^(masala|spices|மசாலா)$/i.test(command)){
     shopState={step:"catalog",division:"masala",page:0,cart:[]};
-    await env.DB.prepare("DELETE FROM fms_whatsapp_sessions WHERE conversation_id=?").bind(conversationId).run();
     await sendFmsProducts(env,value,conversationId,shopState);return;
   }
   if(/^(garments|clothes|dress|ஆடை|துணி)$/i.test(command)){
     shopState={step:"catalog",division:"garments",page:0,cart:[]};
-    await env.DB.prepare("DELETE FROM fms_whatsapp_sessions WHERE conversation_id=?").bind(conversationId).run();
     await sendFmsProducts(env,value,conversationId,shopState);return;
   }
   // Multi-item WhatsApp order parser. Accept one product per line, e.g.
