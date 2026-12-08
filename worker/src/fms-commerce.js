@@ -53,34 +53,39 @@ async function hmacHex(secret,message){
  return [...new Uint8Array(await crypto.subtle.sign("HMAC",key,enc.encode(message)))].map(x=>x.toString(16).padStart(2,"0")).join("");
 }
 function pdfEscape(s){return String(s??"").normalize("NFKD").replace(/[^\x20-\x7E]/g," ").replace(/\\/g,"\\\\").replace(/\(/g,"\\(").replace(/\)/g,"\\)").slice(0,110)}
+const FMSTORE_LOGO_JPEG_B64 = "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";
 function makePdf(lines){
  const esc=s=>pdfEscape(s);
- const pages=[];let cmds=[],y=790;
+ const logoBytes=Uint8Array.from(atob(FMSTORE_LOGO_JPEG_B64),c=>c.charCodeAt(0));
+ const logoBinary=String.fromCharCode(...logoBytes);
+ const pages=[];let cmds=[],y=700;
  const rect=(x,yy,w,h,color)=>cmds.push(color+" rg "+x+" "+yy+" "+w+" "+h+" re f");
  const text=(x,yy,size,value,font="F1",color="0.12 0.20 0.17")=>cmds.push("BT /"+font+" "+size+" Tf "+color+" rg 1 0 0 1 "+x+" "+yy+" Tm ("+esc(value)+") Tj ET");
- const newPage=()=>{if(cmds.length)pages.push(cmds.join("\n"));cmds=[];y=790;cmds.push("q 0.72 0.78 0.72 RG 1 w 24 24 547 794 re S Q");rect(0,748,595,94,"0.07 0.27 0.20");rect(0,742,595,6,"0.82 0.62 0.27");text(42,805,20,"FM ANU NOOR","F2","1 1 1");text(42,785,9,"SPICES & GARMENTS","F1","0.94 0.91 0.82");text(42,765,8,"noor@yaseenis.com  |  wa.yaseenis.com","F1","1 1 1");y=715};
+ const newPage=()=>{if(cmds.length)pages.push(cmds.join("\n"));cmds=[];y=700;cmds.push("q 0.72 0.78 0.72 RG 1 w 24 24 547 794 re S Q");rect(0,748,595,94,"0.07 0.27 0.20");rect(0,742,595,6,"0.82 0.62 0.27");cmds.push("q 92 0 0 72 36 760 cm /Logo Do Q");text(145,808,20,"FM ANU NOOR","F2","1 1 1");text(145,786,11,"SPICES & GARMENTS","F1","0.94 0.91 0.82");text(145,765,9,"noor@yaseenis.com  |  wa.yaseenis.com","F1","1 1 1");y=710};
  newPage();
  const title=lines.find(x=>x==="ORDER RECEIPT"||x==="PROVISIONAL INVOICE")||"ORDER RECEIPT";
- text(42,y,15,title,"F2","0.07 0.27 0.20");y-=25;
+ text(42,y,19,title,"F2","0.07 0.27 0.20");y-=30;
  const contentLines=lines.filter(x=>x!==title);
  for(let i=0;i<contentLines.length;i++){
   const line=contentLines[i];
   if(line.startsWith("ITEMS")){
-   y-=5;rect(38,y-7,519,22,"0.90 0.93 0.89");text(46,y,9,"PRODUCT / SKU","F2","0.10 0.22 0.17");text(280,y,8,"RATE / KG","F2","0.10 0.22 0.17");text(375,y,8,"QTY / GRAMS","F2","0.10 0.22 0.17");text(500,y,8,"AMOUNT","F2","0.10 0.22 0.17");y-=24;continue;
+   y-=5;rect(38,y-8,519,25,"0.90 0.93 0.89");text(46,y,10,"PRODUCT / SKU","F2","0.10 0.22 0.17");text(280,y,9,"RATE / KG","F2","0.10 0.22 0.17");text(375,y,8,"QTY / GRAMS","F2","0.10 0.22 0.17");text(500,y,9,"AMOUNT","F2","0.10 0.22 0.17");y-=30;continue;
   }
   if(line.startsWith("ITEM|")){
-   const p=line.split("|");text(46,y,8,p[1]||"");text(280,y,8,p[2]||"","F1","0.25 0.30 0.27");text(375,y,7,p[3]||"","F1","0.25 0.30 0.27");text(500,y,8,p[4]||"");y-=29;continue;
+   const p=line.split("|");text(46,y,10,p[1]||"");text(280,y,9,p[2]||"","F1","0.25 0.30 0.27");text(375,y,8,p[3]||"","F1","0.25 0.30 0.27");text(500,y,9,p[4]||"");y-=34;continue;
   }
-  if(line==="---"){rect(42,y,510,0.6,"0.82 0.85 0.82");y-=13;continue}
+  if(line==="---"){rect(42,y,510,0.8,"0.82 0.85 0.82");y-=17;continue}
   const bold=/^(Invoice|Order reference|Date|Payment status|Subtotal|CGST|SGST|IGST|Tax|TOTAL|GSTIN|Customer|Phone|Address|Division):/.test(line);
-  const chunks=[];let rest=line;while(rest.length>88){let cut=rest.lastIndexOf(" ",88);if(cut<1)cut=88;chunks.push(rest.slice(0,cut));rest=rest.slice(cut).trim()}chunks.push(rest);
-  for(const chunk of chunks){if(y<55){newPage()}text(44,y,bold?9:8,chunk,bold?"F2":"F1",bold?"0.12 0.20 0.17":"0.25 0.30 0.27");y-=14}
+  const chunks=[];let rest=line;while(rest.length>78){let cut=rest.lastIndexOf(" ",78);if(cut<1)cut=78;chunks.push(rest.slice(0,cut));rest=rest.slice(cut).trim()}chunks.push(rest);
+  for(const chunk of chunks){if(y<75){newPage()}text(44,y,bold?12:11,chunk,bold?"F2":"F1",bold?"0.12 0.20 0.17":"0.25 0.30 0.27");y-=19}
  }
- y-=8;if(y<70)newPage();rect(38,y-22,519,38,"0.93 0.95 0.91");text(48,y-7,10,"Thank you for choosing FM ANU NOOR!","F2","0.07 0.27 0.20");text(48,y-21,8,"For order support, contact us on WhatsApp via wa.yaseenis.com","F1","0.25 0.30 0.27");
+ y-=10;if(y<80)newPage();rect(38,y-26,519,44,"0.93 0.95 0.91");text(48,y-4,13,"Thank you for choosing FM ANU NOOR!","F2","0.07 0.27 0.20");text(48,y-20,9,"For order support, contact us on WhatsApp via wa.yaseenis.com","F1","0.25 0.30 0.27");
  if(cmds.length)pages.push(cmds.join("\n"));
+ const imageId=3+pages.length*2;
  const objects=["<< /Type /Catalog /Pages 2 0 R >>","<< /Type /Pages /Kids ["+pages.map((_,i)=>(3+i*2)+" 0 R").join(" ")+"] /Count "+pages.length+" >>"];
- for(let i=0;i<pages.length;i++){const pageId=3+i*2,streamId=pageId+1,stream=pages[i];objects.push("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> /F2 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >> >> >> /Contents "+streamId+" 0 R >>");objects.push("<< /Length "+enc.encode(stream).length+" >>\nstream\n"+stream+"\nendstream")}
- let out="%PDF-1.4\n",offsets=[0];for(let i=0;i<objects.length;i++){offsets.push(enc.encode(out).length);out+=(i+1)+" 0 obj\n"+objects[i]+"\nendobj\n"}const xref=enc.encode(out).length;out+="xref\n0 "+(objects.length+1)+"\n0000000000 65535 f \n";for(let i=1;i<offsets.length;i++)out+=String(offsets[i]).padStart(10,"0")+" 00000 n \n";out+="trailer\n<< /Size "+(objects.length+1)+" /Root 1 0 R >>\nstartxref\n"+xref+"\n%%EOF";return enc.encode(out);
+ for(let i=0;i<pages.length;i++){const pageId=3+i*2,streamId=pageId+1,stream=pages[i];objects.push("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /XObject << /Logo "+imageId+" 0 R >> /Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> /F2 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >> >> >> /Contents "+streamId+" 0 R >>");objects.push("<< /Length "+stream.length+" >>\nstream\n"+stream+"\nendstream")}
+ objects.push("<< /Type /XObject /Subtype /Image /Width 128 /Height 100 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length "+logoBytes.length+" >>\nstream\n"+logoBinary+"\nendstream");
+ let out="%PDF-1.4\n",offsets=[0];for(let i=0;i<objects.length;i++){offsets.push(out.length);out+=(i+1)+" 0 obj\n"+objects[i]+"\nendobj\n"}const xref=out.length;out+="xref\n0 "+(objects.length+1)+"\n0000000000 65535 f \n";for(let i=1;i<offsets.length;i++)out+=String(offsets[i]).padStart(10,"0")+" 00000 n \n";out+="trailer\n<< /Size "+(objects.length+1)+" /Root 1 0 R >>\nstartxref\n"+xref+"\n%%EOF";return Uint8Array.from(out,c=>c.charCodeAt(0));
 }
 async function getOrder(env,idOrRef){
  return env.DB.prepare("SELECT * FROM fms_orders WHERE id=? OR reference=? OR razorpay_order_id=?").bind(idOrRef,idOrRef,idOrRef).first();
