@@ -149,7 +149,7 @@ export async function createFmsWhatsAppCheckout(env,data){
  }catch(e){await env.DB.prepare("UPDATE fms_orders SET status='payment_link_failed' WHERE id=?").bind(orderId).run();throw e}
 }
 export async function handleFmsCommerce(request,env,path,session){
- if(!path.startsWith("/api/fms/"))return null;
+ if(!path.startsWith("/api/fms/")&&path!=="/api/razorpay/webhook")return null;
  await init(env);
  const url=new URL(request.url);
  if(path==="/api/fms/catalog"&&request.method==="GET"){
@@ -222,16 +222,38 @@ export async function handleFmsCommerce(request,env,path,session){
   try{await sendWhatsAppText(env,order.customer_phone,"Payment received for "+order.reference+". Your FMStore order is confirmed.");const paidOrder=await getOrder(env,order.id);const {lines}=await invoiceLines(env,paidOrder);await sendInvoiceWhatsApp(env,paidOrder,makePdf(lines));}catch(e){console.warn("Paid-order WhatsApp invoice delivery failed",e.message)}
   return json({ok:true,reference:order.reference,paymentStatus:"paid"});
  }
- if(path==="/api/fms/razorpay/webhook"&&request.method==="POST"){
+ if((path==="/api/fms/razorpay/webhook"||path==="/api/razorpay/webhook")&&request.method==="POST"){
   const raw=await request.text(),signature=request.headers.get("x-razorpay-signature")||"";
   if(!env.RAZORPAY_WEBHOOK_SECRET)return json({error:"Webhook secret is not configured"},503);
   const expected=await hmacHex(env.RAZORPAY_WEBHOOK_SECRET,raw);
   if(signature.length!==expected.length||![...signature].every((c,i)=>c===expected[i]))return json({error:"Invalid webhook signature"},401);
-  const event=JSON.parse(raw),payment=event.payload?.payment?.entity,reference=payment?.notes?.fms_reference||payment?.order_id;
-  if(payment&&["payment.captured","order.paid","payment_link.paid"].includes(event.event)){
-   const link=event.payload?.payment_link?.entity;
-   const order=await getOrder(env,link?.reference_id||link?.notes?.fms_reference||payment?.notes?.fms_reference||payment?.order_id);
-   if(order){await env.DB.prepare("UPDATE fms_orders SET payment_status='paid',status='confirmed',razorpay_payment_id=?,updated_at=datetime('now') WHERE id=?").bind(payment.id,order.id).run();await env.DB.prepare("INSERT INTO fms_payment_events(id,order_id,event_type,payment_id,payload_json) VALUES(?,?,?,?,?)").bind(uid("pay"),order.id,event.event,payment.id,raw.slice(0,10000)).run();try{const paidOrder=await getOrder(env,order.id);const {lines}=await invoiceLines(env,paidOrder);await sendInvoiceWhatsApp(env,paidOrder,makePdf(lines));}catch(e){console.warn("Webhook invoice delivery failed",e.message)}}
+  let event;try{event=JSON.parse(raw)}catch{return json({error:"Invalid webhook JSON"},400)}
+  const payment=event.payload?.payment?.entity||null;
+  const link=event.payload?.payment_link?.entity||null;
+  const isLinkPaid=event.event==="payment_link.paid"&&link?.status==="paid";
+  const isCapturedPayment=["payment.captured","order.paid"].includes(event.event)&&payment?.status==="captured";
+  if(isLinkPaid||isCapturedPayment){
+   const reference=isLinkPaid?(link.reference_id||link.notes?.fms_reference):(payment?.notes?.fms_reference||payment?.notes?.fms_order_id||payment?.order_id);
+   const order=await getOrder(env,reference);
+   const paidAmount=isLinkPaid?Number(link.amount_paid??payment?.amount??0):Number(payment?.amount??0);
+   const paymentId=payment?.id||link?.payments?.[0]?.payment_id||null;
+   if(order&&paidAmount>=Number(order.total_paise)){
+    const alreadyPaid=order.payment_status==="paid";
+    await env.DB.prepare("UPDATE fms_orders SET payment_status='paid',status=CASE WHEN status IN ('cancelled','delivered','shipped','processing') THEN status ELSE 'confirmed' END,razorpay_payment_id=COALESCE(?,razorpay_payment_id),updated_at=datetime('now') WHERE id=?").bind(paymentId,order.id).run();
+    if(paymentId){
+     const prior=await env.DB.prepare("SELECT id FROM fms_payment_events WHERE order_id=? AND event_type=? AND payment_id=? LIMIT 1").bind(order.id,event.event,paymentId).first();
+     if(!prior)await env.DB.prepare("INSERT INTO fms_payment_events(id,order_id,event_type,payment_id,payload_json) VALUES(?,?,?,?,?)").bind(uid("pay"),order.id,event.event,paymentId,raw.slice(0,10000)).run();
+    }
+    if(!alreadyPaid){
+     try{
+      const paidOrder=await getOrder(env,order.id);
+      await sendWhatsAppText(env,paidOrder.customer_phone,"✅ FMStore payment received!\nReference: "+paidOrder.reference+"\nAmount: "+rupees(paidOrder.total_paise)+"\nYour order is confirmed.");
+      const {lines}=await invoiceLines(env,paidOrder);
+      await sendInvoiceWhatsApp(env,paidOrder,makePdf(lines));
+     }catch(e){console.warn("Paid-order WhatsApp confirmation/invoice delivery failed",e.message)}
+    }
+   }else if(!order){console.warn("Razorpay paid event did not match an FMStore order",String(reference||"missing reference"))}
+   else{console.warn("Razorpay payment amount does not cover FMStore order",order.reference,paidAmount,order.total_paise)}
   }
   return json({received:true});
  }
