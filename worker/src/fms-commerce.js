@@ -360,12 +360,12 @@ export async function handleFmsCommerce(request,env,path,session){
  if(path==="/api/fms/orders"&&request.method==="POST"){
   let data;try{data=await request.json()}catch{return json({error:"Invalid JSON"},400)}
   const name=safeText(data.customerName,100),phone=safeText(data.customerPhone,30),address=safeText(data.address,500),division=safeText(data.division,20).toLowerCase();
-  if(!name||!/^\+?[0-9 ()-]{8,20}$/.test(phone)||!["masala","garments"].includes(division)||!Array.isArray(data.items)||!data.items.length||data.items.length>20)return json({error:"Enter customer name, valid phone, division and at least one item"},400);
+  if(!name||!/^\+?[0-9 ()-]{8,20}$/.test(phone)||!["masala","garments","mixed"].includes(division)||!Array.isArray(data.items)||!data.items.length||data.items.length>20)return json({error:"Enter customer name, valid phone, division and at least one item"},400);
   const orderId=uid("ord"),reference=refNo();let total=0,items=[];
   for(const line of data.items){
    const product=await env.DB.prepare("SELECT id,division,name,sku,unit,price_paise,price_ready,base_weight_grams FROM fms_products WHERE id=? AND is_active=1").bind(String(line.productId||"")).first();
    const qty=Math.floor(Number(line.quantity));
-   if(!product||product.division!==division||!Number.isInteger(qty)||qty<1||qty>100)return json({error:"Invalid product or quantity"},400);
+   if(!product||(division!=="mixed"&&product.division!==division)||!Number.isInteger(qty)||qty<1||qty>100)return json({error:"Invalid product or quantity"},400);
    if(!Number(product.price_ready))return json({error:product.name+" price is pending. Please contact FMStore."},409);
    const weightGrams=product.unit==="g"?Math.floor(Number(line.weightGrams)):0;
    if(product.unit==="g"&&(!Number.isInteger(weightGrams)||weightGrams<1||weightGrams>5000))return json({error:"Choose a valid weight between 1 and 5000 grams for "+product.name},400);
