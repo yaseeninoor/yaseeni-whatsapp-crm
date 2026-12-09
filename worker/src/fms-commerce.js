@@ -352,6 +352,21 @@ export async function handleFmsCommerce(request,env,path,session){
   await env.DB.prepare("INSERT INTO fms_customer_carts(owner_key,owner_type,items_json,updated_at) VALUES(?,?,?,datetime('now')) ON CONFLICT(owner_key) DO UPDATE SET items_json=excluded.items_json,owner_type=excluded.owner_type,updated_at=datetime('now')").bind(key,ownerType,JSON.stringify(clean)).run();
   return json({ok:true,items:clean});
  }
+ if(path==="/api/fms/activity"&&request.method==="POST"){
+  let data;try{data=await request.json()}catch{return json({error:"Invalid JSON"},400)}
+  const type=String(data.type||"");
+  if(!["search","view"].includes(type))return json({error:"Unsupported activity."},400);
+  const query=safeText(data.query,120),productId=safeText(data.productId,100);
+  if(type==="search"&&!query)return json({ok:true});
+  await env.DB.prepare("INSERT INTO fms_customer_activity(id,customer_id,guest_key,event_type,query_text,product_id) VALUES(?,?,?,?,?,?)").bind(uid("act"),customer?.id||null,customer?null:guestKey||null,type,query||null,productId||null).run();
+  return json({ok:true});
+ }
+ if(path==="/api/fms/customer/recent"&&request.method==="GET"){
+  const owner=customer?customer.id:guestKey;if(!owner)return json({activity:[]});
+  const field=customer?"customer_id":"guest_key";
+  const {results}=await env.DB.prepare("SELECT event_type,query_text,product_id,created_at FROM fms_customer_activity WHERE "+field+"=? ORDER BY created_at DESC LIMIT 30").bind(owner).all();
+  return json({activity:results});
+ }
  if(path==="/api/fms/customer/orders"&&request.method==="GET"){
   if(!customer)return json({error:"Please sign in to view your orders."},401);
   const {results}=await env.DB.prepare("SELECT id,reference,invoice_number,division,total_paise,currency,status,payment_status,created_at FROM fms_orders WHERE customer_id=? ORDER BY created_at DESC LIMIT 100").bind(customer.id).all();
