@@ -1,6 +1,6 @@
 import regeneratorRuntime from "regenerator-runtime";
 globalThis.regeneratorRuntime = regeneratorRuntime;
-import { PDFDocument, rgb } from "pdf-lib";
+import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 const enc = new TextEncoder();
 const json = (data,status=200)=>new Response(JSON.stringify(data),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store"}});
 const uid = (p)=>p+"_"+crypto.randomUUID();
