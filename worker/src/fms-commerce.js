@@ -1,3 +1,5 @@
+import { PDFDocument, rgb } from "pdf-lib";
+import fontkit from "@pdf-lib/fontkit";
 const enc = new TextEncoder();
 const json = (data,status=200)=>new Response(JSON.stringify(data),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store"}});
 const uid = (p)=>p+"_"+crypto.randomUUID();
@@ -52,53 +54,59 @@ async function hmacHex(secret,message){
  const key=await crypto.subtle.importKey("raw",enc.encode(secret),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
  return [...new Uint8Array(await crypto.subtle.sign("HMAC",key,enc.encode(message)))].map(x=>x.toString(16).padStart(2,"0")).join("");
 }
-function pdfEscape(s){return String(s??"").normalize("NFKD").replace(/[^\x20-\x7E]/g," ").replace(/\\/g,"\\\\").replace(/\(/g,"\\(").replace(/\)/g,"\\)").slice(0,110)}
 const FMSTORE_LOGO_JPEG_B64 = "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";
-function makePdf(lines){
- const esc=s=>pdfEscape(s);
+let tamilFontPromise;
+async function getTamilFont(){
+ if(!tamilFontPromise)tamilFontPromise=(async()=>{
+  const r=await fetch("https://raw.githubusercontent.com/openmaptiles/fonts/master/noto-sans/NotoSansTamil-Regular.ttf");
+  if(!r.ok)throw new Error("Tamil invoice font could not be loaded ("+r.status+")");
+  return new Uint8Array(await r.arrayBuffer());
+ })();
+ return tamilFontPromise;
+}
+async function await makePdf(lines){
+ const pdf=await PDFDocument.create();pdf.registerFontkit(fontkit);
+ const font=await pdf.embedFont(await getTamilFont(),{subset:true});
  const logoBytes=Uint8Array.from(atob(FMSTORE_LOGO_JPEG_B64),c=>c.charCodeAt(0));
- const logoBinary=String.fromCharCode(...logoBytes);
- const pages=[];let cmds=[],y=700;
- const rect=(x,yy,w,h,color)=>cmds.push(color+" rg "+x+" "+yy+" "+w+" "+h+" re f");
- const text=(x,yy,size,value,font="F1",color="0.12 0.20 0.17")=>cmds.push("BT /"+font+" "+size+" Tf "+color+" rg 1 0 0 1 "+x+" "+yy+" Tm ("+esc(value)+") Tj ET");
- const newPage=()=>{if(cmds.length)pages.push(cmds.join("\n"));cmds=[];y=700;cmds.push("q 0.72 0.78 0.72 RG 1 w 24 24 547 794 re S Q");rect(0,748,595,94,"0.07 0.27 0.20");rect(0,742,595,6,"0.82 0.62 0.27");cmds.push("q 92 0 0 72 36 760 cm /Logo Do Q");text(145,808,20,"FM ANU NOOR","F2","1 1 1");text(145,786,11,"SPICES & GARMENTS","F1","0.94 0.91 0.82");text(145,765,9,"noor@yaseenis.com  |  wa.yaseenis.com","F1","1 1 1");y=710};
- newPage();
- const title=lines.find(x=>x==="ORDER RECEIPT"||x==="PROVISIONAL INVOICE")||"ORDER RECEIPT";
- text(42,y,19,title,"F2","0.07 0.27 0.20");y-=30;
- const contentLines=lines.filter(x=>x!==title);
- for(let i=0;i<contentLines.length;i++){
-  const line=contentLines[i];
-  if(line.startsWith("ITEMS")){
-   y-=5;rect(38,y-8,519,25,"0.90 0.93 0.89");text(46,y,10,"PRODUCT / SKU","F2","0.10 0.22 0.17");text(280,y,9,"RATE / KG","F2","0.10 0.22 0.17");text(375,y,8,"QTY / GRAMS","F2","0.10 0.22 0.17");text(500,y,9,"AMOUNT","F2","0.10 0.22 0.17");y-=30;continue;
-  }
-  if(line.startsWith("ITEM|")){
-   const p=line.split("|");text(46,y,10,p[1]||"");text(280,y,9,p[2]||"","F1","0.25 0.30 0.27");text(375,y,8,p[3]||"","F1","0.25 0.30 0.27");text(500,y,9,p[4]||"");y-=34;continue;
-  }
-  if(line==="---"){rect(42,y,510,0.8,"0.82 0.85 0.82");y-=17;continue}
-  const bold=/^(Invoice|Order reference|Date|Payment status|Subtotal|CGST|SGST|IGST|Tax|TOTAL|GSTIN|Customer|Phone|Address|Division):/.test(line);
-  const chunks=[];let rest=line;while(rest.length>78){let cut=rest.lastIndexOf(" ",78);if(cut<1)cut=78;chunks.push(rest.slice(0,cut));rest=rest.slice(cut).trim()}chunks.push(rest);
-  for(const chunk of chunks){if(y<75){newPage()}text(44,y,bold?12:11,chunk,bold?"F2":"F1",bold?"0.12 0.20 0.17":"0.25 0.30 0.27");y-=19}
- }
- y-=10;if(y<80)newPage();rect(38,y-26,519,44,"0.93 0.95 0.91");text(48,y-4,13,"Thank you for choosing FM ANU NOOR!","F2","0.07 0.27 0.20");text(48,y-20,9,"For order support, contact us on WhatsApp via wa.yaseenis.com","F1","0.25 0.30 0.27");
- if(cmds.length)pages.push(cmds.join("\n"));
- const imageId=3+pages.length*2;
- const objects=["<< /Type /Catalog /Pages 2 0 R >>","<< /Type /Pages /Kids ["+pages.map((_,i)=>(3+i*2)+" 0 R").join(" ")+"] /Count "+pages.length+" >>"];
- for(let i=0;i<pages.length;i++){const pageId=3+i*2,streamId=pageId+1,stream=pages[i];objects.push("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /XObject << /Logo "+imageId+" 0 R >> /Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> /F2 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >> >> >> /Contents "+streamId+" 0 R >>");objects.push("<< /Length "+stream.length+" >>\nstream\n"+stream+"\nendstream")}
- objects.push("<< /Type /XObject /Subtype /Image /Width 128 /Height 100 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length "+logoBytes.length+" >>\nstream\n"+logoBinary+"\nendstream");
- let out="%PDF-1.4\n",offsets=[0];for(let i=0;i<objects.length;i++){offsets.push(out.length);out+=(i+1)+" 0 obj\n"+objects[i]+"\nendobj\n"}const xref=out.length;out+="xref\n0 "+(objects.length+1)+"\n0000000000 65535 f \n";for(let i=1;i<offsets.length;i++)out+=String(offsets[i]).padStart(10,"0")+" 00000 n \n";out+="trailer\n<< /Size "+(objects.length+1)+" /Root 1 0 R >>\nstartxref\n"+xref+"\n%%EOF";return Uint8Array.from(out,c=>c.charCodeAt(0));
+ const logo=await pdf.embedJpg(logoBytes);
+ const green=rgb(.055,.24,.18),gold=rgb(.80,.61,.28),cream=rgb(.97,.95,.89),ink=rgb(.13,.18,.15),muted=rgb(.35,.40,.36),pale=rgb(.92,.95,.91),white=rgb(1,1,1);
+ let page,y;
+ const addPage=()=>{page=pdf.addPage([595.28,841.89]);y=page.getHeight();page.drawRectangle({x:0,y:y-142,width:595.28,height:142,color:green});page.drawRectangle({x:0,y:y-149,width:595.28,height:7,color:gold});page.drawImage(logo,{x:34,y:y-126,width:105,height:105});page.drawText("FM ANU NOOR",{x:154,y:y-55,size:25,font,color:white});page.drawText("SPICES & GARMENTS",{x:156,y:y-79,size:12,font,color:cream});page.drawText("noor@yaseenis.com  |  wa.yaseenis.com",{x:156,y:y-101,size:9,font,color:white});y-=174;page.drawRectangle({x:28,y:30,width:539,height:1,color:gold});page.drawText("FM ANU NOOR  •  நன்றி! மீண்டும் வருக",{x:34,y:15,size:9,font,color:green})};
+ const measure=(s,size)=>font.widthOfTextAtSize(String(s),size);
+ const wrap=(s,size,maxWidth)=>{const words=String(s??"").split(/\s+/);const out=[];let line="";for(const word of words){const test=line?line+" "+word:word;if(measure(test,size)>maxWidth&&line){out.push(line);line=word}else line=test}if(line)out.push(line);return out};
+ const get=(prefix)=>lines.find(v=>v.startsWith(prefix+"|"))?.split("|").slice(1).join("|")||"—";
+ addPage();
+ page.drawText("வாடிக்கையாளர் ஆர்டர் ரசீது",{x:34,y:y,size:21,font,color:green});y-=34;
+ const ref=get("REFERENCE"),status=get("PAYMENT"),paid=status.toLowerCase().includes("செலுத்தப்பட்டது")||status.toLowerCase().includes("paid");
+ page.drawRectangle({x:30,y:y-66,width:535,height:58,color:cream,borderColor:gold,borderWidth:1});
+ page.drawText("ஆர்டர் எண்",{x:44,y:y-29,size:10,font,color:muted});page.drawText(ref,{x:44,y:y-51,size:15,font,color:green});
+ page.drawRectangle({x:420,y:y-48,width:128,height:28,color:paid?green:gold});page.drawText(status,{x:430,y:y-39,size:11,font,color:white});y-=88;
+ page.drawText("வாடிக்கையாளர் விவரங்கள்",{x:34,y:y,size:15,font,color:green});y-=12;
+ page.drawRectangle({x:30,y:y-112,width:535,height:104,color:pale});
+ const labelValue=(label,value,x,yy,width=240)=>{page.drawText(label,{x,y:yy,size:10,font,color:muted});const rows=wrap(value||"-",12,width);let ty=yy-20;for(const row of rows){page.drawText(row,{x,y:ty,size:12,font,color:ink});ty-=17}return Math.max(yy-43,ty-4)};
+ const top=y-22;labelValue("பெயர்",get("CUSTOMER"),44,top,235);labelValue("தொலைபேசி / WhatsApp",get("PHONE"),310,top,235);labelValue("டெலிவரி முகவரி",get("ADDRESS"),44,top-49,480);labelValue("தேதி",get("DATE"),310,top-49,235);y-=132;
+ page.drawText("பொருட்களின் விவரம்",{x:34,y:y,size:15,font,color:green});y-=24;
+ page.drawRectangle({x:30,y:y-24,width:535,height:25,color:green});
+ page.drawText("பொருள் / SKU",{x:39,y:y-16,size:9,font,color:white});page.drawText("விலை / கிலோ",{x:280,y:y-16,size:9,font,color:white});page.drawText("அளவு",{x:378,y:y-16,size:9,font,color:white});page.drawText("தொகை",{x:493,y:y-16,size:9,font,color:white});y-=40;
+ for(const row of lines.filter(v=>v.startsWith("ITEM|"))){const p=row.split("|"),nameRows=wrap(p[1]||"",11,225),qtyRows=wrap(p[3]||"",9,100),rowH=Math.max(42,nameRows.length*15,qtyRows.length*13);if(y-rowH<150){addPage();y-=5}page.drawRectangle({x:30,y:y-rowH+7,width:535,height:rowH,color:cream});let ty=y-9;for(const t of nameRows){page.drawText(t,{x:39,y:ty,size:11,font,color:ink});ty-=15}page.drawText(p[2]||"",{x:280,y:y-10,size:9,font,color:muted});ty=y-9;for(const t of qtyRows){page.drawText(t,{x:378,y:ty,size:8,font,color:muted});ty-=13}page.drawText(p[4]||"",{x:493,y:y-10,size:9,font,color:green});y-=rowH+5}
+ y-=8;if(y<205){addPage();y-=5}
+ page.drawRectangle({x:300,y:y-122,width:265,height:112,color:pale});
+ const totals=[["மொத்தம்",get("SUBTOTAL")],["CGST",get("CGST")],["SGST",get("SGST")],["IGST",get("IGST")]];let ty=y-27;for(const [k,v] of totals){page.drawText(k,{x:314,y:ty,size:10,font,color:muted});page.drawText(v,{x:465,y:ty,size:10,font,color:ink});ty-=19}
+ page.drawRectangle({x:310,y:y-111,width:245,height:29,color:green});page.drawText("செலுத்த வேண்டிய மொத்தம்",{x:319,y:y-101,size:10,font,color:white});page.drawText(get("TOTAL"),{x:470,y:y-101,size:12,font,color:white});y-=139;
+ const drawWrapped=(s,x,yy,size,color,maxWidth)=>{for(const row of wrap(s,size,maxWidth)){if(yy<110){addPage();yy=y}page.drawText(row,{x,y:yy,size,font,color});yy-=size+6}return yy};
+ y=drawWrapped("கட்டண குறிப்பு: "+get("TAXNOTE"),34,y,9,muted,525);y=drawWrapped("Razorpay கட்டண குறிப்பு: "+get("PAYMENTREF"),34,y-3,9,muted,525);y=drawWrapped("GSTIN நிலை: "+get("GSTIN"),34,y-3,9,muted,525);
+ page.drawRectangle({x:30,y:58,width:535,height:42,color:cream});page.drawText("FM ANU NOOR-ஐ தேர்ந்தெடுத்ததற்கு நன்றி!",{x:43,y:83,size:12,font,color:green});page.drawText("ஆர்டர் உதவி: WhatsApp wa.yaseenis.com  |  noor@yaseenis.com",{x:43,y:67,size:9,font,color:muted});
+ return new Uint8Array(await pdf.save());
 }
 async function getOrder(env,idOrRef){
  return env.DB.prepare("SELECT * FROM fms_orders WHERE id=? OR reference=? OR razorpay_order_id=?").bind(idOrRef,idOrRef,idOrRef).first();
 }
 async function invoiceLines(env,order){
  const {results}=await env.DB.prepare("SELECT product_name,sku,unit,quantity,weight_grams,unit_price_paise,line_total_paise FROM fms_order_items WHERE order_id=? ORDER BY rowid").bind(order.id).all();
- const lines=["PROVISIONAL TAX INVOICE / ORDER RECEIPT","Invoice No: "+(order.invoice_number||order.reference),"Unique Order Reference: "+order.reference,"Invoice Date: "+order.created_at,"Payment Status: "+String(order.payment_status).toUpperCase(),"Customer Name: "+order.customer_name,"WhatsApp: "+order.customer_phone,"Delivery Address: "+(order.customer_address||"-"),"Product Division: "+order.division.toUpperCase(),"GSTIN: Applied for – GSTIN pending","---","ITEMS"];
- for(const item of results){
-  const grams=Number(item.weight_grams||0)*Number(item.quantity||0);
-  const ratePerKg=grams>0?Math.round(Number(item.line_total_paise)*1000/grams):0;
-  lines.push("ITEM|"+item.product_name+" ["+(item.sku||"-")+"]|₹"+(ratePerKg/100).toFixed(2)+" / kg|"+item.quantity+" pack(s) · "+item.weight_grams+" g each · "+grams+" g total|"+rupees(item.line_total_paise));
- }
- lines.push("---","Gross value: "+rupees(order.subtotal_paise),"CGST: ₹0.00","SGST: ₹0.00","IGST: ₹0.00","GST charged: ₹0.00","GRAND TOTAL: "+rupees(order.total_paise),"Tax note: GSTIN application pending; GST has not been charged on this test receipt. Do not treat this receipt as a GST tax invoice until GST registration is active.","Payment reference: "+(order.razorpay_payment_id||"Pending"));
+ const paid=String(order.payment_status).toLowerCase()==="paid";
+ const lines=["வாடிக்கையாளர் ஆர்டர் ரசீது","INVOICE|"+(order.invoice_number||order.reference),"REFERENCE|"+order.reference,"DATE|"+order.created_at,"PAYMENT|"+(paid?"செலுத்தப்பட்டது / PAID":"நிலுவையில் / UNPAID"),"CUSTOMER|"+order.customer_name,"PHONE|"+order.customer_phone,"ADDRESS|"+(order.customer_address||"குறிப்பிடப்படவில்லை"),"DIVISION|"+order.division.toUpperCase(),"GSTIN|விண்ணப்பம் நிலுவையில்"];
+ for(const item of results){const grams=Number(item.weight_grams||0)*Number(item.quantity||0);const ratePerKg=grams>0?Math.round(Number(item.line_total_paise)*1000/grams):0;lines.push("ITEM|"+item.product_name+" ["+(item.sku||"-")+"]|₹"+(ratePerKg/100).toFixed(2)+" / kg|"+item.quantity+" பொதி · "+item.weight_grams+" கிராம் / பொதி · மொத்தம் "+grams+" கிராம்|"+rupees(item.line_total_paise))}
+ lines.push("SUBTOTAL|"+rupees(order.subtotal_paise),"CGST|₹0.00","SGST|₹0.00","IGST|₹0.00","TOTAL|"+rupees(order.total_paise),"TAXNOTE|GST பதிவு செயல்பாட்டில் இல்லாததால் இந்த சோதனை ரசீதில் GST வசூலிக்கப்படவில்லை. GST பதிவு செயல்படும் வரை இதனை GST வரி விலைப்பட்டியலாக கருத வேண்டாம்.","PAYMENTREF|"+(order.razorpay_payment_id||"கட்டணம் உறுதிப்படுத்தப்படவில்லை"));
  return {items:results,lines};
 }
 async function sendWhatsAppText(env,phone,text){
@@ -125,7 +133,7 @@ export async function sendFmsInvoiceToWhatsAppByReference(env, phone, reference,
  if(normalise(order.customer_phone)!==normalise(String(phone||"").replace(/\\D/g,"")))return {ok:false,reason:"not_found"};
  if(normalise(order.customer_name)!==normalise(customerName))return {ok:false,reason:"name_mismatch"};
  const {lines}=await invoiceLines(env,order);
- const pdf=makePdf(lines);
+ const pdf=await makePdf(lines);
  await sendInvoiceWhatsApp(env,order,pdf);
  return {ok:true,reference:order.reference,paymentStatus:order.payment_status,status:order.status,total:rupees(order.total_paise),customerName:order.customer_name};
 }
@@ -224,7 +232,7 @@ export async function handleFmsCommerce(request,env,path,session){
   if(!paymentResponse.ok||paymentData.order_id!==orderId||paymentData.status!=="captured")return json({error:"Razorpay has not confirmed a captured payment yet. Please retry shortly."},409);
   await env.DB.prepare("UPDATE fms_orders SET payment_status='paid',status='confirmed',razorpay_payment_id=?,updated_at=datetime('now') WHERE id=?").bind(paymentId,order.id).run();
   await env.DB.prepare("INSERT INTO fms_payment_events(id,order_id,event_type,payment_id,payload_json) VALUES(?,?,?,?,?)").bind(uid("pay"),order.id,"checkout.verified",paymentId,JSON.stringify({razorpay_order_id:orderId})).run();
-  try{await sendWhatsAppText(env,order.customer_phone,"Payment received for "+order.reference+". Your FMStore order is confirmed.");const paidOrder=await getOrder(env,order.id);const {lines}=await invoiceLines(env,paidOrder);await sendInvoiceWhatsApp(env,paidOrder,makePdf(lines));}catch(e){console.warn("Paid-order WhatsApp invoice delivery failed",e.message)}
+  try{await sendWhatsAppText(env,order.customer_phone,"Payment received for "+order.reference+". Your FMStore order is confirmed.");const paidOrder=await getOrder(env,order.id);const {lines}=await invoiceLines(env,paidOrder);await sendInvoiceWhatsApp(env,paidOrder,await makePdf(lines));}catch(e){console.warn("Paid-order WhatsApp invoice delivery failed",e.message)}
   return json({ok:true,reference:order.reference,paymentStatus:"paid"});
  }
  if((path==="/api/fms/razorpay/webhook"||path==="/api/razorpay/webhook")&&request.method==="POST"){
@@ -254,7 +262,7 @@ export async function handleFmsCommerce(request,env,path,session){
       const paidOrder=await getOrder(env,order.id);
       await sendWhatsAppText(env,paidOrder.customer_phone,"✅ FMStore payment received!\nReference: "+paidOrder.reference+"\nAmount: "+rupees(paidOrder.total_paise)+"\nYour order is confirmed.");
       const {lines}=await invoiceLines(env,paidOrder);
-      await sendInvoiceWhatsApp(env,paidOrder,makePdf(lines));
+      await sendInvoiceWhatsApp(env,paidOrder,await makePdf(lines));
      }catch(e){console.warn("Paid-order WhatsApp confirmation/invoice delivery failed",e.message)}
     }
    }else if(!order){console.warn("Razorpay paid event did not match an FMStore order",String(reference||"missing reference"))}
@@ -265,14 +273,14 @@ export async function handleFmsCommerce(request,env,path,session){
  const invoiceMatch=path.match(/^\/api\/fms\/orders\/([^/]+)\/invoice$/);
  if(invoiceMatch&&request.method==="GET"){
   const order=await getOrder(env,decodeURIComponent(invoiceMatch[1]));if(!order)return json({error:"Order not found"},404);
-  const {lines}=await invoiceLines(env,order),pdf=makePdf(lines);
+  const {lines}=await invoiceLines(env,order),pdf=await makePdf(lines);
   return new Response(pdf,{headers:{"content-type":"application/pdf","content-disposition":'attachment; filename="FMStore-'+order.reference+'.pdf"',"cache-control":"no-store"}});
  }
  const shareMatch=path.match(/^\/api\/fms\/orders\/([^/]+)\/send-invoice$/);
  if(shareMatch&&request.method==="POST"){
   if(!session)return json({error:"Sign in required"},401);
   const order=await getOrder(env,decodeURIComponent(shareMatch[1]));if(!order)return json({error:"Order not found"},404);
-  try{const {lines}=await invoiceLines(env,order),pdf=makePdf(lines);await sendInvoiceWhatsApp(env,order,pdf);return json({ok:true,reference:order.reference});}
+  try{const {lines}=await invoiceLines(env,order),pdf=await makePdf(lines);await sendInvoiceWhatsApp(env,order,pdf);return json({ok:true,reference:order.reference});}
   catch(e){return json({error:e.message},502)}
  }
  if(path==="/api/fms/orders"&&request.method==="GET"){
