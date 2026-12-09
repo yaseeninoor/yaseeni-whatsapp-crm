@@ -78,7 +78,7 @@ async function customerFromRequest(request,env){
 }
 async function deliverCustomerOtp(env,channel,identifier,otp){
  if(channel==="email"){
-  if(!env.RESEND_API_KEY)return {ok:false,error:"Email OTP is not configured. Add RESEND_API_KEY and FMS_EMAIL_FROM Worker secrets."};
+  if(!env.RESEND_API_KEY)throw new Error("Email OTP is not configured. Add RESEND_API_KEY and FMS_EMAIL_FROM Worker secrets.");
   const from=env.FMS_EMAIL_FROM||"FM ANU NOOR <orders@yaseenis.com>";
   const response=await fetch("https://api.resend.com/emails",{method:"POST",headers:{Authorization:"Bearer "+env.RESEND_API_KEY,"Content-Type":"application/json"},body:JSON.stringify({from,to:[identifier],subject:"Your FMStore verification code",html:"<div style='font-family:Arial,sans-serif;max-width:520px;margin:auto;padding:28px;color:#18342b'><h1 style='color:#126b4f'>FM ANU NOOR</h1><h2>Your verification code</h2><p style='font-size:32px;font-weight:800;letter-spacing:8px'>"+otp+"</p><p>This code expires in 10 minutes. Do not share it with anyone.</p></div>"})});
   const result=await response.json().catch(()=>({}));
