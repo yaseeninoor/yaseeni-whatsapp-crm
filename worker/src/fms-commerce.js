@@ -274,7 +274,16 @@ export async function handleFmsCommerce(request,env,path,session){
  const url=new URL(request.url);
  if(path==="/api/fms/catalog"&&request.method==="GET"){
   const division=url.searchParams.get("division");
-  const {results}=await env.DB.prepare("SELECT id,division,name,sku,description,unit,price_paise,base_weight_grams,price_ready,stock_qty FROM fms_products WHERE is_active=1 AND (? IS NULL OR division=?) ORDER BY division,name").bind(division,division).all();
+  let {results}=await env.DB.prepare("SELECT id,division,name,sku,description,unit,price_paise,base_weight_grams,price_ready,stock_qty FROM fms_products WHERE is_active=1 AND (? IS NULL OR division=?) ORDER BY division,name").bind(division,division).all();
+  // Recovery: older catalogue rows may exist but have been left inactive.
+  if(!results.length){
+   const any=await env.DB.prepare("SELECT COUNT(*) AS n FROM fms_products WHERE (? IS NULL OR division=?)").bind(division,division).first();
+   if(Number(any?.n||0)>0){
+    await env.DB.prepare("UPDATE fms_products SET is_active=1 WHERE (? IS NULL OR division=?)").bind(division,division).run();
+    const recovered=await env.DB.prepare("SELECT id,division,name,sku,description,unit,price_paise,base_weight_grams,price_ready,stock_qty FROM fms_products WHERE is_active=1 AND (? IS NULL OR division=?) ORDER BY division,name").bind(division,division).all();
+    results=recovered.results||[];
+   }
+  }
   return json({products:results,currency:"INR",sample:true});
  }
  const guestId=guestIdFrom(url.searchParams.get("guestId")||request.headers.get("x-fms-guest-id"));
