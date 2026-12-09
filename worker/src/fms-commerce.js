@@ -14,6 +14,7 @@ async function init(env){
   env.DB.prepare("CREATE TABLE IF NOT EXISTS fms_order_items(id TEXT PRIMARY KEY,order_id TEXT NOT NULL REFERENCES fms_orders(id) ON DELETE CASCADE,product_id TEXT NOT NULL,product_name TEXT NOT NULL,sku TEXT,unit TEXT NOT NULL,quantity INTEGER NOT NULL,weight_grams INTEGER NOT NULL DEFAULT 500,unit_price_paise INTEGER NOT NULL,line_total_paise INTEGER NOT NULL)"),
   env.DB.prepare("CREATE TABLE IF NOT EXISTS fms_payment_events(id TEXT PRIMARY KEY,order_id TEXT NOT NULL,event_type TEXT NOT NULL,payment_id TEXT,payload_json TEXT,created_at TEXT NOT NULL DEFAULT(datetime('now')))"),
   env.DB.prepare("CREATE TABLE IF NOT EXISTS fms_customers(id TEXT PRIMARY KEY,full_name TEXT NOT NULL DEFAULT '',email TEXT UNIQUE,phone TEXT UNIQUE,email_verified INTEGER NOT NULL DEFAULT 0,phone_verified INTEGER NOT NULL DEFAULT 0,created_at TEXT NOT NULL DEFAULT(datetime('now')),updated_at TEXT NOT NULL DEFAULT(datetime('now')))"),
+  env.DB.prepare("CREATE TABLE IF NOT EXISTS fms_customer_addresses(id TEXT PRIMARY KEY,customer_id TEXT NOT NULL REFERENCES fms_customers(id) ON DELETE CASCADE,label TEXT NOT NULL DEFAULT 'Home',full_name TEXT NOT NULL,phone TEXT NOT NULL,address TEXT NOT NULL,is_default INTEGER NOT NULL DEFAULT 0,created_at TEXT NOT NULL DEFAULT(datetime('now')),updated_at TEXT NOT NULL DEFAULT(datetime('now')))"),
   env.DB.prepare("CREATE TABLE IF NOT EXISTS fms_customer_otps(id TEXT PRIMARY KEY,identifier TEXT NOT NULL,channel TEXT NOT NULL,otp_hash TEXT NOT NULL,expires_at TEXT NOT NULL,attempts INTEGER NOT NULL DEFAULT 0,created_at TEXT NOT NULL DEFAULT(datetime('now')))"),
   env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_fms_customer_otps_identifier ON fms_customer_otps(identifier,channel,created_at DESC)"),
   env.DB.prepare("CREATE TABLE IF NOT EXISTS fms_customer_sessions(token_hash TEXT PRIMARY KEY,customer_id TEXT NOT NULL,expires_at TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT(datetime('now')))"),
@@ -399,6 +400,33 @@ export async function handleFmsCommerce(request,env,path,session){
   return json({ok:true},200,{"set-cookie":cookie("fms_customer_session","",0)});
  }
  if(path==="/api/fms/customer/me"&&request.method==="GET")return customer?json({authenticated:true,customer:{id:customer.id,fullName:customer.full_name,email:customer.email,phone:customer.phone}}):json({authenticated:false});
+
+ if(path==="/api/fms/customer/addresses"&&request.method==="GET"){
+  if(!customer)return json({error:"Please sign in to manage saved addresses."},401);
+  const rows=await env.DB.prepare("SELECT id,label,full_name,phone,address,is_default FROM fms_customer_addresses WHERE customer_id=? ORDER BY is_default DESC,created_at DESC").bind(customer.id).all();
+  return json({addresses:rows.results||[],customer:{fullName:customer.full_name,email:customer.email,phone:customer.phone}});
+ }
+ if(path==="/api/fms/customer/addresses"&&request.method==="POST"){
+  if(!customer)return json({error:"Please sign in to save an address."},401);
+  let data;try{data=await request.json()}catch{return json({error:"Invalid JSON"},400)}
+  const fullName=safeText(data.fullName||customer.full_name,100),phone=safeText(data.phone||customer.phone,30),address=safeText(data.address,500),label=safeText(data.label||"Home",30),addressId=safeText(data.addressId,100);
+  if(!fullName||phone.replace(/[^0-9]/g,"").length<8||phone.replace(/[^0-9]/g,"").length>15||address.length<8)return json({error:"Enter your name, valid WhatsApp number and complete delivery address."},400);
+  await env.DB.prepare("UPDATE fms_customers SET full_name=?,phone=?,updated_at=datetime('now') WHERE id=?").bind(fullName,phone,customer.id).run();
+  if(addressId){
+   const updated=await env.DB.prepare("UPDATE fms_customer_addresses SET label=?,full_name=?,phone=?,address=?,updated_at=datetime('now') WHERE id=? AND customer_id=?").bind(label,fullName,phone,address,addressId,customer.id).run();
+   if(!updated.meta?.changes)return json({error:"Saved address was not found."},404);
+  }else{
+   const id=uid("addr"),count=await env.DB.prepare("SELECT COUNT(*) AS n FROM fms_customer_addresses WHERE customer_id=?").bind(customer.id).first();
+   await env.DB.prepare("INSERT INTO fms_customer_addresses(id,customer_id,label,full_name,phone,address,is_default) VALUES(?,?,?,?,?,?,?)").bind(id,customer.id,label,fullName,phone,address,Number(count?.n||0)===0?1:0).run();
+  }
+  const rows=await env.DB.prepare("SELECT id,label,full_name,phone,address,is_default FROM fms_customer_addresses WHERE customer_id=? ORDER BY is_default DESC,created_at DESC").bind(customer.id).all();
+  return json({ok:true,addresses:rows.results||[]});
+ }
+ if(path==="/api/fms/customer/addresses"&&request.method==="DELETE"){
+  if(!customer)return json({error:"Please sign in to manage saved addresses."},401);
+  const id=safeText(url.searchParams.get("id"),100);if(!id)return json({error:"Address ID is required."},400);
+  await env.DB.prepare("DELETE FROM fms_customer_addresses WHERE id=? AND customer_id=?").bind(id,customer.id).run();return json({ok:true});
+ }
  if(path==="/api/fms/popular"&&request.method==="GET"){
   const {results}=await env.DB.prepare("SELECT oi.product_id,COUNT(DISTINCT oi.order_id) AS order_count,SUM(oi.quantity) AS units_sold FROM fms_order_items oi INNER JOIN fms_orders o ON o.id=oi.order_id INNER JOIN fms_products p ON p.id=oi.product_id WHERE o.payment_status='paid' AND o.status!='cancelled' AND p.is_active=1 GROUP BY oi.product_id ORDER BY units_sold DESC,order_count DESC LIMIT 12").all();
   return json({products:results||[]});
