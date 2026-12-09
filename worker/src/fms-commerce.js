@@ -11,8 +11,19 @@ async function init(env){
   env.DB.prepare("CREATE TABLE IF NOT EXISTS fms_orders(id TEXT PRIMARY KEY,reference TEXT NOT NULL UNIQUE,customer_name TEXT NOT NULL,customer_phone TEXT NOT NULL,customer_address TEXT,division TEXT NOT NULL,subtotal_paise INTEGER NOT NULL,total_paise INTEGER NOT NULL,currency TEXT NOT NULL DEFAULT 'INR',status TEXT NOT NULL DEFAULT 'pending_payment',payment_status TEXT NOT NULL DEFAULT 'unpaid',razorpay_order_id TEXT,razorpay_payment_id TEXT,invoice_number TEXT UNIQUE,source TEXT NOT NULL DEFAULT 'web',created_at TEXT NOT NULL DEFAULT(datetime('now')),updated_at TEXT NOT NULL DEFAULT(datetime('now')))"),
   env.DB.prepare("CREATE TABLE IF NOT EXISTS fms_order_items(id TEXT PRIMARY KEY,order_id TEXT NOT NULL REFERENCES fms_orders(id) ON DELETE CASCADE,product_id TEXT NOT NULL,product_name TEXT NOT NULL,sku TEXT,unit TEXT NOT NULL,quantity INTEGER NOT NULL,weight_grams INTEGER NOT NULL DEFAULT 500,unit_price_paise INTEGER NOT NULL,line_total_paise INTEGER NOT NULL)"),
   env.DB.prepare("CREATE TABLE IF NOT EXISTS fms_payment_events(id TEXT PRIMARY KEY,order_id TEXT NOT NULL,event_type TEXT NOT NULL,payment_id TEXT,payload_json TEXT,created_at TEXT NOT NULL DEFAULT(datetime('now')))"),
+  env.DB.prepare("CREATE TABLE IF NOT EXISTS fms_customers(id TEXT PRIMARY KEY,full_name TEXT NOT NULL DEFAULT '',email TEXT UNIQUE,phone TEXT UNIQUE,email_verified INTEGER NOT NULL DEFAULT 0,phone_verified INTEGER NOT NULL DEFAULT 0,created_at TEXT NOT NULL DEFAULT(datetime('now')),updated_at TEXT NOT NULL DEFAULT(datetime('now')))"),
+  env.DB.prepare("CREATE TABLE IF NOT EXISTS fms_customer_otps(id TEXT PRIMARY KEY,identifier TEXT NOT NULL,channel TEXT NOT NULL,otp_hash TEXT NOT NULL,expires_at TEXT NOT NULL,attempts INTEGER NOT NULL DEFAULT 0,created_at TEXT NOT NULL DEFAULT(datetime('now')))"),
+  env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_fms_customer_otps_identifier ON fms_customer_otps(identifier,channel,created_at DESC)"),
+  env.DB.prepare("CREATE TABLE IF NOT EXISTS fms_customer_sessions(token_hash TEXT PRIMARY KEY,customer_id TEXT NOT NULL,expires_at TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT(datetime('now')))"),
+  env.DB.prepare("CREATE TABLE IF NOT EXISTS fms_customer_carts(owner_key TEXT PRIMARY KEY,owner_type TEXT NOT NULL,items_json TEXT NOT NULL DEFAULT '[]',updated_at TEXT NOT NULL DEFAULT(datetime('now')))"),
+  env.DB.prepare("CREATE TABLE IF NOT EXISTS fms_customer_activity(id TEXT PRIMARY KEY,customer_id TEXT,guest_key TEXT,event_type TEXT NOT NULL,query_text TEXT,product_id TEXT,created_at TEXT NOT NULL DEFAULT(datetime('now')))"),
+  env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_fms_customer_activity ON fms_customer_activity(customer_id,created_at DESC)"),
   env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_fms_orders_created ON fms_orders(created_at DESC)")
  ]);
+ const orderCols=await env.DB.prepare("PRAGMA table_info(fms_orders)").all();
+ const orderColNames=new Set((orderCols.results||[]).map(x=>x.name));
+ if(!orderColNames.has("customer_id"))await env.DB.prepare("ALTER TABLE fms_orders ADD COLUMN customer_id TEXT").run();
+ if(!orderColNames.has("guest_key"))await env.DB.prepare("ALTER TABLE fms_orders ADD COLUMN guest_key TEXT").run();
  const productCols=await env.DB.prepare("PRAGMA table_info(fms_products)").all();
  const productColNames=new Set((productCols.results||[]).map(x=>x.name));
  if(!productColNames.has("base_weight_grams"))await env.DB.prepare("ALTER TABLE fms_products ADD COLUMN base_weight_grams INTEGER NOT NULL DEFAULT 500").run();
@@ -43,6 +54,61 @@ function refNo(){
 }
 function rupees(p){return "INR "+(Number(p||0)/100).toFixed(2)}
 function safeText(v,max=250){return String(v??"").replace(/[<>\r\n]/g," ").trim().slice(0,max)}
+function readCookie(request,name){
+ const raw=request.headers.get("cookie")||"";
+ return raw.split(";").map(x=>x.trim()).find(x=>x.startsWith(name+"="))?.slice(name.length+1)||"";
+}
+function cookie(name,value,maxAge){
+ return name+"="+value+"; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age="+maxAge;
+}
+async function sha256Hex(value){
+ const out=await crypto.subtle.digest("SHA-256",enc.encode(String(value)));
+ return [...new Uint8Array(out)].map(x=>x.toString(16).padStart(2,"0")).join("");
+}
+function guestIdFrom(value){
+ const id=String(value||"").trim().toLowerCase();
+ return /^[a-f0-9-]{36}$/.test(id)?id:"";
+}
+async function customerFromRequest(request,env){
+ const token=readCookie(request,"fms_customer_session");
+ if(!token)return null;
+ const hash=await sha256Hex(token);
+ const row=await env.DB.prepare("SELECT c.id,c.full_name,c.email,c.phone FROM fms_customer_sessions s JOIN fms_customers c ON c.id=s.customer_id WHERE s.token_hash=? AND s.expires_at>datetime('now')").bind(hash).first();
+ return row||null;
+}
+async function deliverCustomerOtp(env,channel,identifier,otp){
+ if(channel==="email"){
+  if(!env.RESEND_API_KEY)return {ok:false,error:"Email OTP is not configured. Add RESEND_API_KEY and FMS_EMAIL_FROM Worker secrets."};
+  const from=env.FMS_EMAIL_FROM||"FM ANU NOOR <orders@yaseenis.com>";
+  const response=await fetch("https://api.resend.com/emails",{method:"POST",headers:{Authorization:"Bearer "+env.RESEND_API_KEY,"Content-Type":"application/json"},body:JSON.stringify({from,to:[identifier],subject:"Your FMStore verification code",html:"<div style='font-family:Arial,sans-serif;max-width:520px;margin:auto;padding:28px;color:#18342b'><h1 style='color:#126b4f'>FM ANU NOOR</h1><h2>Your verification code</h2><p style='font-size:32px;font-weight:800;letter-spacing:8px'>"+otp+"</p><p>This code expires in 10 minutes. Do not share it with anyone.</p></div>"})});
+  const result=await response.json().catch(()=>({}));
+  if(!response.ok)throw new Error(result.message||result.error||"Email delivery failed");
+  return {ok:true};
+ }
+ if(!env.META_ACCESS_TOKEN||!env.META_PHONE_NUMBER_ID||!env.META_GRAPH_VERSION)throw new Error("Phone OTP requires WhatsApp Cloud API credentials.");
+ const url="https://graph.facebook.com/"+encodeURIComponent(env.META_GRAPH_VERSION)+"/"+encodeURIComponent(env.META_PHONE_NUMBER_ID)+"/messages";
+ const response=await fetch(url,{method:"POST",headers:{Authorization:"Bearer "+env.META_ACCESS_TOKEN,"Content-Type":"application/json"},body:JSON.stringify({messaging_product:"whatsapp",to:identifier,type:"text",text:{preview_url:false,body:"Your FMStore login code is "+otp+". It expires in 10 minutes. Do not share this code."}})});
+ const result=await response.json().catch(()=>({}));
+ if(!response.ok)throw new Error(result.error?.message||"WhatsApp OTP delivery failed. If outside the 24-hour service window, configure an approved authentication template.");
+ return {ok:true};
+}
+async function mergeCustomerCart(env,customerId,guestKey){
+ if(!guestKey)return;
+ const guest=await env.DB.prepare("SELECT items_json FROM fms_customer_carts WHERE owner_key=? AND owner_type='guest'").bind(guestKey).first();
+ if(!guest)return;
+ const current=await env.DB.prepare("SELECT items_json FROM fms_customer_carts WHERE owner_key=? AND owner_type='customer'").bind(customerId).first();
+ let a=[],b=[];try{a=JSON.parse(current?.items_json||"[]")}catch{}try{b=JSON.parse(guest.items_json||"[]")}catch{}
+ const merged=[...a];
+ for(const item of b){
+  const key=x=>[x.productId,Number(x.weightGrams||0),String(x.size||"")].join("|");
+  const existing=merged.find(x=>key(x)===key(item));
+  if(existing)existing.quantity=Math.min(100,Number(existing.quantity||0)+Number(item.quantity||0));else merged.push(item);
+ }
+ await env.DB.prepare("INSERT INTO fms_customer_carts(owner_key,owner_type,items_json,updated_at) VALUES(?,'customer',?,datetime('now')) ON CONFLICT(owner_key) DO UPDATE SET items_json=excluded.items_json,updated_at=datetime('now')").bind(customerId,JSON.stringify(merged)).run();
+ await env.DB.prepare("DELETE FROM fms_customer_carts WHERE owner_key=? AND owner_type='guest'").bind(guestKey).run();
+ await env.DB.prepare("UPDATE fms_orders SET customer_id=? WHERE guest_key=? AND customer_id IS NULL").bind(customerId,guestKey).run();
+ await env.DB.prepare("UPDATE fms_customer_activity SET customer_id=?,guest_key=NULL WHERE guest_key=? AND customer_id IS NULL").bind(customerId,guestKey).run();
+}
 async function razorpay(path,env,body){
  if(!env.RAZORPAY_KEY_ID||!env.RAZORPAY_KEY_SECRET)throw new Error("Razorpay is not configured. Add RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET as Worker secrets.");
  const auth=btoa(env.RAZORPAY_KEY_ID+":"+env.RAZORPAY_KEY_SECRET);
