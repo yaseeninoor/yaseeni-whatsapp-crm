@@ -399,6 +399,10 @@ export async function handleFmsCommerce(request,env,path,session){
   return json({ok:true},200,{"set-cookie":cookie("fms_customer_session","",0)});
  }
  if(path==="/api/fms/customer/me"&&request.method==="GET")return customer?json({authenticated:true,customer:{id:customer.id,fullName:customer.full_name,email:customer.email,phone:customer.phone}}):json({authenticated:false});
+ if(path==="/api/fms/popular"&&request.method==="GET"){
+  const {results}=await env.DB.prepare("SELECT oi.product_id,COUNT(DISTINCT oi.order_id) AS order_count,SUM(oi.quantity) AS units_sold FROM fms_order_items oi INNER JOIN fms_orders o ON o.id=oi.order_id INNER JOIN fms_products p ON p.id=oi.product_id WHERE o.payment_status='paid' AND o.status!='cancelled' AND p.is_active=1 GROUP BY oi.product_id ORDER BY units_sold DESC,order_count DESC LIMIT 12").all();
+  return json({products:results||[]});
+ }
  if(path==="/api/fms/cart"&&request.method==="GET"){
   const key=customer?customer.id:guestKey;if(!key)return json({items:[]});
   const row=await env.DB.prepare("SELECT items_json FROM fms_customer_carts WHERE owner_key=?").bind(key).first();
