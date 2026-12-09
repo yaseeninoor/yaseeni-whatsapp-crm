@@ -448,7 +448,7 @@ export async function handleFmsCommerce(request,env,path,session){
  if(statusMatch&&request.method==="PATCH"){
   if(!session||!["owner","admin"].includes(session.role))return json({error:"Admin login required"},401);
   let data;try{data=await request.json()}catch{return json({error:"Invalid JSON"},400)}
-  const allowed=["new","confirmed","processing","shipped","delivered","cancelled","pending_payment","payment_link_failed"];
+  const allowed=["new","confirmed","processing","packed","shipped","out_for_delivery","delivered","cancelled","pending_payment","payment_link_failed"];
   if(!allowed.includes(String(data.status)))return json({error:"Invalid order status"},400);
   const order=await getOrder(env,decodeURIComponent(statusMatch[1]));if(!order)return json({error:"Order not found"},404);
   await env.DB.prepare("UPDATE fms_orders SET status=?,updated_at=datetime('now') WHERE id=?").bind(String(data.status),order.id).run();
@@ -541,21 +541,7 @@ export async function handleFmsCommerce(request,env,path,session){
   const {results}=await env.DB.prepare("SELECT id,reference,invoice_number,customer_name,customer_phone,customer_address,division,subtotal_paise,total_paise,currency,status,payment_status,razorpay_order_id,razorpay_payment_id,source,created_at,updated_at FROM fms_orders "+where+" ORDER BY created_at DESC LIMIT ? OFFSET ?").bind(...args,limit,offset).all();
   return json({orders:results,total:Number(total?.total||0),limit,offset,retention:"Invoice records are retained in D1."});
  }
- const orderStatusMatch=path.match(/^\/api\/fms\/orders\/([^/]+)\/status$/);
-  if(orderStatusMatch&&request.method==="PATCH"){
-   if(!session||!["owner","admin"].includes(session.role))return json({error:"Admin login required"},401);
-   let d;try{d=await request.json()}catch{return json({error:"Invalid JSON"},400)}
-   const status=String(d.status||"").toLowerCase();
-   const allowed=["confirmed","processing","packed","shipped","out_for_delivery","delivered","cancelled"];
-   if(!allowed.includes(status))return json({error:"Choose a valid delivery status."},400);
-   const order=await getOrder(env,decodeURIComponent(orderStatusMatch[1]));
-   if(!order)return json({error:"Order not found"},404);
-   if(status!=="cancelled"&&order.payment_status!=="paid"&&status!=="confirmed")return json({error:"Payment must be verified before fulfilment status can advance."},409);
-   await env.DB.prepare("UPDATE fms_orders SET status=?,updated_at=datetime('now') WHERE id=?").bind(status,order.id).run();
-   try{await sendWhatsAppText(env,order.customer_phone,"FMStore order "+order.reference+" update: "+status.replaceAll("_"," ")+". Thank you.");}catch(e){console.warn("Order status WhatsApp notification failed",e.message)}
-   return json({ok:true,reference:order.reference,status});
-  }
-  if(path==="/api/fms/products"&&request.method==="GET"){
+   if(path==="/api/fms/products"&&request.method==="GET"){
   if(!session||!["owner","admin"].includes(session.role))return json({error:"Admin login required"},401);
   const {results}=await env.DB.prepare("SELECT * FROM fms_products ORDER BY division,name").all();return json({products:results});
  }
