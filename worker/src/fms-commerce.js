@@ -9,6 +9,7 @@ const money = (n)=>Math.round(Number(n)*100)/100;
 async function init(env){
  await env.DB.batch([
   env.DB.prepare("CREATE TABLE IF NOT EXISTS fms_products(id TEXT PRIMARY KEY,division TEXT NOT NULL,name TEXT NOT NULL,sku TEXT UNIQUE,description TEXT,image_url TEXT,unit TEXT NOT NULL DEFAULT 'piece',price_paise INTEGER NOT NULL,base_weight_grams INTEGER NOT NULL DEFAULT 500,price_ready INTEGER NOT NULL DEFAULT 1,stock_qty INTEGER NOT NULL DEFAULT 0,is_active INTEGER NOT NULL DEFAULT 1,created_at TEXT NOT NULL DEFAULT(datetime('now')))"),
+  env.DB.prepare("CREATE TABLE IF NOT EXISTS fms_store_settings(setting_key TEXT PRIMARY KEY,setting_value TEXT NOT NULL,updated_at TEXT NOT NULL DEFAULT(datetime('now')))") ,
   env.DB.prepare("CREATE TABLE IF NOT EXISTS fms_orders(id TEXT PRIMARY KEY,reference TEXT NOT NULL UNIQUE,customer_name TEXT NOT NULL,customer_phone TEXT NOT NULL,customer_address TEXT,division TEXT NOT NULL,subtotal_paise INTEGER NOT NULL,total_paise INTEGER NOT NULL,currency TEXT NOT NULL DEFAULT 'INR',status TEXT NOT NULL DEFAULT 'pending_payment',payment_status TEXT NOT NULL DEFAULT 'unpaid',razorpay_order_id TEXT,razorpay_payment_id TEXT,invoice_number TEXT UNIQUE,source TEXT NOT NULL DEFAULT 'web',created_at TEXT NOT NULL DEFAULT(datetime('now')),updated_at TEXT NOT NULL DEFAULT(datetime('now')))"),
   env.DB.prepare("CREATE TABLE IF NOT EXISTS fms_order_items(id TEXT PRIMARY KEY,order_id TEXT NOT NULL REFERENCES fms_orders(id) ON DELETE CASCADE,product_id TEXT NOT NULL,product_name TEXT NOT NULL,sku TEXT,unit TEXT NOT NULL,quantity INTEGER NOT NULL,weight_grams INTEGER NOT NULL DEFAULT 500,unit_price_paise INTEGER NOT NULL,line_total_paise INTEGER NOT NULL)"),
   env.DB.prepare("CREATE TABLE IF NOT EXISTS fms_payment_events(id TEXT PRIMARY KEY,order_id TEXT NOT NULL,event_type TEXT NOT NULL,payment_id TEXT,payload_json TEXT,created_at TEXT NOT NULL DEFAULT(datetime('now')))"),
@@ -287,6 +288,20 @@ export async function handleFmsCommerce(request,env,path,session){
  if(!path.startsWith("/api/fms/")&&path!=="/api/razorpay/webhook")return null;
  await init(env);
  const url=new URL(request.url);
+ if(path==="/api/fms/store/settings"&&request.method==="GET"){
+  const row=await env.DB.prepare("SELECT setting_value FROM fms_store_settings WHERE setting_key='logo'").first();
+  return json({logo:row?.setting_value||""});
+ }
+ if(path==="/api/fms/store/settings"&&request.method==="PUT"){
+  if(!session||!["owner","admin"].includes(session.role))return json({error:"Admin login required"},401);
+  let d;try{d=await request.json()}catch{return json({error:"Invalid JSON"},400)}
+  const logo=String(d.logo||"");
+  if(logo&&!validProductImage(logo))return json({error:"Logo must be a valid compressed image."},400);
+  if(logo.length>450000)return json({error:"Logo is too large. Choose a smaller image."},400);
+  if(logo)await env.DB.prepare("INSERT INTO fms_store_settings(setting_key,setting_value,updated_at) VALUES('logo',?,datetime('now')) ON CONFLICT(setting_key) DO UPDATE SET setting_value=excluded.setting_value,updated_at=datetime('now')").bind(logo).run();
+  else await env.DB.prepare("DELETE FROM fms_store_settings WHERE setting_key='logo'").run();
+  return json({ok:true});
+ }
  if(path==="/api/fms/catalog"&&request.method==="GET"){
   const division=url.searchParams.get("division");
   let {results}=await env.DB.prepare("SELECT id,division,name,sku,description,image_url,unit,price_paise,base_weight_grams,price_ready,stock_qty FROM fms_products WHERE is_active=1 AND (? IS NULL OR division=?) ORDER BY division,name").bind(division,division).all();
