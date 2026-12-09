@@ -2,7 +2,7 @@ import regeneratorRuntime from "regenerator-runtime";
 globalThis.regeneratorRuntime = regeneratorRuntime;
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 const enc = new TextEncoder();
-const json = (data,status=200)=>new Response(JSON.stringify(data),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store"}});
+const json = (data,status=200,extraHeaders={})=>new Response(JSON.stringify(data),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store",...extraHeaders}});
 const uid = (p)=>p+"_"+crypto.randomUUID();
 const money = (n)=>Math.round(Number(n)*100)/100;
 async function init(env){
@@ -280,6 +280,38 @@ export async function handleFmsCommerce(request,env,path,session){
  const guestId=guestIdFrom(url.searchParams.get("guestId")||request.headers.get("x-fms-guest-id"));
  const guestKey=guestId?await sha256Hex("fms-guest:"+guestId):"";
  const customer=await customerFromRequest(request,env);
+ if(path==="/api/fms/customer/google/config"&&request.method==="GET"){
+  return json({clientId:String(env.GOOGLE_CLIENT_ID||"")});
+ }
+ if(path==="/api/fms/customer/google"&&request.method==="POST"){
+  let data;try{data=await request.json()}catch{return json({error:"Invalid JSON"},400)}
+  const credential=String(data.credential||"");
+  if(!credential||credential.length>10000)return json({error:"Google sign-in credential is missing."},400);
+  if(!env.GOOGLE_CLIENT_ID)return json({error:"Google sign-in is not configured yet. Add GOOGLE_CLIENT_ID to the Cloudflare Worker."},503);
+  let google;
+  try{
+   const verify=await fetch("https://oauth2.googleapis.com/tokeninfo?id_token="+encodeURIComponent(credential));
+   google=await verify.json().catch(()=>({}));
+   if(!verify.ok)throw new Error("Google could not verify this sign-in. Please try again.");
+  }catch(e){return json({error:e.message||"Google verification failed."},401)}
+  const issuer=String(google.iss||"");
+  if(google.aud!==env.GOOGLE_CLIENT_ID||!["accounts.google.com","https://accounts.google.com"].includes(issuer)||String(google.email_verified)!=="true"||!google.email){
+   return json({error:"Google account verification failed. Use a verified Google account."},401);
+  }
+  const email=String(google.email).trim().toLowerCase();
+  const fullName=safeText(google.name||google.given_name||email.split("@")[0],100);
+  let found=await env.DB.prepare("SELECT * FROM fms_customers WHERE email=?").bind(email).first();
+  const customerId=found?.id||uid("cus");
+  if(!found){
+   await env.DB.prepare("INSERT INTO fms_customers(id,full_name,email,email_verified) VALUES(?,?,?,1)").bind(customerId,fullName,email).run();
+  }else{
+   await env.DB.prepare("UPDATE fms_customers SET email_verified=1,full_name=CASE WHEN full_name='' THEN ? ELSE full_name END,updated_at=datetime('now') WHERE id=?").bind(fullName,customerId).run();
+  }
+  const token=crypto.randomUUID()+crypto.randomUUID(),tokenHash=await sha256Hex(token);
+  await env.DB.prepare("INSERT INTO fms_customer_sessions(token_hash,customer_id,expires_at) VALUES(?,?,datetime('now','+30 days'))").bind(tokenHash,customerId).run();
+  const g=guestIdFrom(data.guestId);if(g)await mergeCustomerCart(env,customerId,await sha256Hex("fms-guest:"+g));
+  return json({ok:true,customer:{id:customerId,fullName,email,phone:found?.phone||null}},200,{"set-cookie":cookie("fms_customer_session",token,2592000)});
+ }
  if(path==="/api/fms/customer/otp/start"&&request.method==="POST"){
   let data;try{data=await request.json()}catch{return json({error:"Invalid JSON"},400)}
   const channel=String(data.channel||"").toLowerCase();
