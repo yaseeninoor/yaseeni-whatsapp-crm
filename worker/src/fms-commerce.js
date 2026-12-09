@@ -408,7 +408,8 @@ export async function handleFmsCommerce(request,env,path,session){
   const {results}=await env.DB.prepare("SELECT event_type,query_text,product_id,created_at FROM fms_customer_activity WHERE "+field+"=? ORDER BY created_at DESC LIMIT 30").bind(owner).all();
   return json({activity:results});
  }
- if(path==="/api/fms/customer/orders"&&request.method==="GET"){
+ if(path==="/api/fms/track"&&request.method==="GET"){const reference=safeText(url.searchParams.get("reference"),80).toUpperCase(),phone=normalise(url.searchParams.get("phone")||"");if(!reference||phone.length<8)return json({error:"Enter a valid order reference and phone number."},400);const order=await env.DB.prepare("SELECT id,reference,total_paise,currency,status,payment_status,created_at,updated_at,customer_phone FROM fms_orders WHERE reference=?").bind(reference).first();if(!order||normalise(order.customer_phone)!==phone)return json({error:"No order matched those details. Check the reference and phone number."},404);return json({order:{id:order.id,reference:order.reference,total_paise:order.total_paise,currency:order.currency,status:order.status,payment_status:order.payment_status,created_at:order.created_at,updated_at:order.updated_at}});}
+  if(path==="/api/fms/customer/orders"&&request.method==="GET"){
   if(!customer)return json({error:"Please sign in to view your orders."},401);
   const {results}=await env.DB.prepare("SELECT id,reference,invoice_number,division,total_paise,currency,status,payment_status,created_at FROM fms_orders WHERE customer_id=? ORDER BY created_at DESC LIMIT 100").bind(customer.id).all();
   return json({orders:results});
