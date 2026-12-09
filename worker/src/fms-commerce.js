@@ -452,6 +452,7 @@ export async function handleFmsCommerce(request,env,path,session){
   if(!allowed.includes(String(data.status)))return json({error:"Invalid order status"},400);
   const order=await getOrder(env,decodeURIComponent(statusMatch[1]));if(!order)return json({error:"Order not found"},404);
   await env.DB.prepare("UPDATE fms_orders SET status=?,updated_at=datetime('now') WHERE id=?").bind(String(data.status),order.id).run();
+  try{await sendWhatsAppText(env,order.customer_phone,"FMStore order "+order.reference+" update: "+String(data.status).replaceAll("_"," ")+". Thank you.");}catch(e){console.warn("Order status WhatsApp notification failed",e.message)}
   return json({ok:true,status:String(data.status)});
  }
  const payMatch=path.match(/^\/api\/fms\/orders\/([^/]+)\/payment$/);
