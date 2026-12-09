@@ -1,6 +1,7 @@
 import regeneratorRuntime from "regenerator-runtime";
 globalThis.regeneratorRuntime = regeneratorRuntime;
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
+// Product photos are stored as validated, compressed JPEG data URLs and rendered by the storefront.
 const enc = new TextEncoder();
 const json = (data,status=200,extraHeaders={})=>new Response(JSON.stringify(data),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store",...extraHeaders}});
 const uid = (p)=>p+"_"+crypto.randomUUID();
