@@ -217,11 +217,22 @@ async function invoiceLines(env,order){
  lines.push("SUBTOTAL|"+rupees(order.subtotal_paise),"CGST|INR 0.00","SGST|INR 0.00","IGST|INR 0.00","TOTAL|"+rupees(order.total_paise),"TAXNOTE|GST has not been charged because GST registration is pending. This receipt is not a GST tax invoice.","PAYMENTREF|"+(order.razorpay_payment_id||"Not confirmed"));
  return {items:results,lines};
 }
-async function sendWhatsAppText(env,phone,text){
+function whatsappNumber(phone){
+ let digits=String(phone||"").replace(/\D/g,"");
+ if(digits.length===10)digits="91"+digits;
+ return digits;
+}
+async function sendWhatsAppText(env,phone,text,reference,status){
  const token=env.META_ACCESS_TOKEN||env.WHATSAPP_ACCESS_TOKEN,numberId=env.META_PHONE_NUMBER_ID||env.WHATSAPP_PHONE_NUMBER_ID,version=env.META_GRAPH_VERSION||"v27.0";
  if(!token||!numberId)throw new Error("WhatsApp Cloud API secrets are not configured");
- const r=await fetch("https://graph.facebook.com/"+version+"/"+numberId+"/messages",{method:"POST",headers:{"Authorization":"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify({messaging_product:"whatsapp",to:phone.replace(/\D/g,""),type:"text",text:{body:text}})});
- const data=await r.json().catch(()=>({}));if(!r.ok)throw new Error(data.error?.message||"WhatsApp message failed");return data;
+ const to=whatsappNumber(phone);if(to.length<10||to.length>15)throw new Error("Customer WhatsApp number is invalid. Save it with country code, e.g. +91XXXXXXXXXX.");
+ let payload={messaging_product:"whatsapp",to,type:"text",text:{preview_url:false,body:text}};
+ if(env.FMS_ORDER_UPDATE_TEMPLATE_NAME){
+  payload={messaging_product:"whatsapp",to,type:"template",template:{name:env.FMS_ORDER_UPDATE_TEMPLATE_NAME,language:{code:env.FMS_WHATSAPP_TEMPLATE_LANGUAGE||"en"},components:[{type:"body",parameters:[{type:"text",text:String(reference||"")},{type:"text",text:String(status||"").replaceAll("_"," ")}]}]}};
+ }
+ const r=await fetch("https://graph.facebook.com/"+version+"/"+numberId+"/messages",{method:"POST",headers:{"Authorization":"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify(payload)});
+ const data=await r.json().catch(()=>({}));if(!r.ok)throw new Error(data.error?.message||"WhatsApp message failed");
+ return {messageId:data.messages?.[0]?.id||null,accepted:true,template:!!env.FMS_ORDER_UPDATE_TEMPLATE_NAME};
 }
 async function sendInvoiceWhatsApp(env,order,pdf){
  const token=env.META_ACCESS_TOKEN||env.WHATSAPP_ACCESS_TOKEN,numberId=env.META_PHONE_NUMBER_ID||env.WHATSAPP_PHONE_NUMBER_ID,version=env.META_GRAPH_VERSION||"v27.0";
@@ -230,7 +241,7 @@ async function sendInvoiceWhatsApp(env,order,pdf){
  const upload=await fetch("https://graph.facebook.com/"+version+"/"+numberId+"/media",{method:"POST",headers:{"Authorization":"Bearer "+token},body:form});
  const media=await upload.json().catch(()=>({}));if(!upload.ok||!media.id)throw new Error(media.error?.message||"Invoice upload failed");
  const sent=await fetch("https://graph.facebook.com/"+version+"/"+numberId+"/messages",{method:"POST",headers:{"Authorization":"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify({messaging_product:"whatsapp",to:order.customer_phone.replace(/\D/g,""),type:"document",document:{id:media.id,filename:"FMStore-Invoice-"+order.reference+".pdf",caption:"Your FMStore invoice. Reference: "+order.reference}})});
- const data=await sent.json().catch(()=>({}));if(!sent.ok)throw new Error(data.error?.message||"Invoice WhatsApp delivery failed");return data;
+ const data=await sent.json().catch(()=>({}));if(!sent.ok)throw new Error(data.error?.message||"Invoice WhatsApp delivery failed");return {messageId:data.messages?.[0]?.id||null,accepted:true};
 }
 
 export async function sendFmsInvoiceToWhatsAppByReference(env, phone, reference, customerName){
@@ -452,8 +463,10 @@ export async function handleFmsCommerce(request,env,path,session){
   if(!allowed.includes(String(data.status)))return json({error:"Invalid order status"},400);
   const order=await getOrder(env,decodeURIComponent(statusMatch[1]));if(!order)return json({error:"Order not found"},404);
   await env.DB.prepare("UPDATE fms_orders SET status=?,updated_at=datetime('now') WHERE id=?").bind(String(data.status),order.id).run();
-  try{await sendWhatsAppText(env,order.customer_phone,"FMStore order "+order.reference+" update: "+String(data.status).replaceAll("_"," ")+". Thank you.");}catch(e){console.warn("Order status WhatsApp notification failed",e.message)}
-  return json({ok:true,status:String(data.status)});
+  let notification={sent:false,error:"WhatsApp notification was not sent."};
+  try{const sent=await sendWhatsAppText(env,order.customer_phone,"FMStore order "+order.reference+" update: "+String(data.status).replaceAll("_"," ")+". Thank you.",order.reference,data.status);notification={sent:true,acceptedByMeta:true,messageId:sent.messageId,template:sent.template||false};}
+  catch(e){console.warn("Order status WhatsApp notification failed",e.message);notification={sent:false,error:e.message};}
+  return json({ok:true,status:String(data.status),notification});
  }
  const payMatch=path.match(/^\/api\/fms\/orders\/([^/]+)\/payment$/);
  if(payMatch&&request.method==="POST"){
@@ -527,7 +540,7 @@ export async function handleFmsCommerce(request,env,path,session){
  if(shareMatch&&request.method==="POST"){
   if(!session||!["owner","admin"].includes(session.role))return json({error:"Admin login required"},401);
   const order=await getOrder(env,decodeURIComponent(shareMatch[1]));if(!order)return json({error:"Order not found"},404);
-  try{const {lines}=await invoiceLines(env,order),pdf=await makePdf(lines);await sendInvoiceWhatsApp(env,order,pdf);return json({ok:true,reference:order.reference});}
+  try{const {lines}=await invoiceLines(env,order),pdf=await makePdf(lines),sent=await sendInvoiceWhatsApp(env,order,pdf);return json({ok:true,acceptedByMeta:true,reference:order.reference,messageId:sent.messageId||null,deliveryStatus:"accepted_pending_delivery"});}
   catch(e){return json({error:e.message},502)}
  }
  if(path==="/api/fms/orders"&&request.method==="GET"){
