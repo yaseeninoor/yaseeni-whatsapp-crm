@@ -1,3 +1,4 @@
+import "regenerator-runtime/runtime";
 import { PDFDocument, rgb } from "pdf-lib";
 import fontkit from "@pdf-lib/fontkit";
 const enc = new TextEncoder();
