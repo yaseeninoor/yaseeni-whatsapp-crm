@@ -299,9 +299,9 @@ document.querySelectorAll('a[href="#cart"]').forEach(a=>{if(!a.hasAttribute("dat
 document.querySelectorAll('a[href="#support"]').forEach(a=>a.addEventListener("click",e=>{e.preventDefault();pageGo("help")}));
 document.querySelectorAll('a[href="#catalog"]').forEach(a=>{if(!a.id.startsWith("nav"))a.addEventListener("click",e=>{e.preventDefault();pageGo("categories")})});
 async function loadStoreBrand(){try{const d=await fetch("/api/fms/store/settings",{credentials:"same-origin",cache:"no-store"}).then(r=>r.json());if(d.logo){$("storeLogo").src=d.logo;$("storeLogo").classList.remove("hidden");$("storeBrandMark").classList.add("hidden")}else{$("storeLogo").classList.add("hidden");$("storeBrandMark").classList.remove("hidden")}}catch{}}
-function applySearch(){const q=String($("productSearch")?.value||"").trim().toLocaleLowerCase();document.querySelectorAll("#catalog .product").forEach(card=>{card.hidden=!!q&&!card.textContent.toLocaleLowerCase().includes(q)});}
+function applySearch(){const q=String($("productSearch")?.value||"").trim().toLocaleLowerCase();pageGo("categories");document.querySelectorAll("#catalog .product").forEach(card=>{card.hidden=!!q&&!card.textContent.toLocaleLowerCase().includes(q)});}
 $("productSearch")?.addEventListener("input",applySearch);$("searchBtn")?.addEventListener("click",applySearch);
-$("navMasala")?.addEventListener("click",()=>document.getElementById("products-section")?.scrollIntoView({behavior:"smooth"}));
+$("navMasala")?.addEventListener("click",e=>{e.preventDefault();pageGo("categories")});
 const fmt=p=>"₹"+(Number(p||0)/100).toFixed(2);
 async function api(path,body,method){const r=await fetch(path,{method:method||(body?"POST":"GET"),credentials:"same-origin",headers:{...(body?{"content-type":"application/json"}:{}),"x-fms-guest-id":guestId},body:body?JSON.stringify(body):undefined});const d=await r.json().catch(()=>({error:"Unexpected server response"}));if(!r.ok)throw new Error(d.error||"Request failed");return d}
 function itemAmount(p,weight,qty){return Math.round(Number(p.price_paise)*Number(weight||0)/Number(p.base_weight_grams||500))*Number(qty||0)}
