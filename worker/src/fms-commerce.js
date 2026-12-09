@@ -277,6 +277,86 @@ export async function handleFmsCommerce(request,env,path,session){
   const {results}=await env.DB.prepare("SELECT id,division,name,sku,description,unit,price_paise,base_weight_grams,price_ready,stock_qty FROM fms_products WHERE is_active=1 AND (? IS NULL OR division=?) ORDER BY division,name").bind(division,division).all();
   return json({products:results,currency:"INR",sample:true});
  }
+ const guestId=guestIdFrom(url.searchParams.get("guestId")||request.headers.get("x-fms-guest-id"));
+ const guestKey=guestId?await sha256Hex("fms-guest:"+guestId):"";
+ const customer=await customerFromRequest(request,env);
+ if(path==="/api/fms/customer/otp/start"&&request.method==="POST"){
+  let data;try{data=await request.json()}catch{return json({error:"Invalid JSON"},400)}
+  const channel=String(data.channel||"").toLowerCase();
+  let identifier=String(data.identifier||"").trim();
+  if(channel==="email")identifier=identifier.toLowerCase();
+  if(channel==="phone")identifier=identifier.replace(/[^0-9]/g,"");
+  if(!["email","phone"].includes(channel))return json({error:"Choose email or phone."},400);
+  if(channel==="email"&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(identifier))return json({error:"Enter a valid email address."},400);
+  if(channel==="phone"&&(identifier.length<8||identifier.length>15))return json({error:"Enter phone number with country code."},400);
+  const recent=await env.DB.prepare("SELECT COUNT(*) AS n FROM fms_customer_otps WHERE identifier=? AND created_at>datetime('now','-15 minutes')").bind(identifier).first();
+  if(Number(recent?.n||0)>=3)return json({error:"Too many codes requested. Please wait 15 minutes."},429);
+  const otp=String(crypto.getRandomValues(new Uint32Array(1))[0]%1000000).padStart(6,"0");
+  const secret=env.CRM_SESSION_SECRET||env.FMS_OTP_SECRET;
+  if(!secret)return json({error:"OTP security secret is not configured."},503);
+  const otpHash=await hmacHex(secret,channel+"|"+identifier+"|"+otp);
+  await env.DB.prepare("DELETE FROM fms_customer_otps WHERE identifier=? AND channel=?").bind(identifier,channel).run();
+  await env.DB.prepare("INSERT INTO fms_customer_otps(id,identifier,channel,otp_hash,expires_at) VALUES(?,?,?,?,datetime('now','+10 minutes'))").bind(uid("otp"),identifier,channel,otpHash).run();
+  try{await deliverCustomerOtp(env,channel,identifier,otp)}catch(e){await env.DB.prepare("DELETE FROM fms_customer_otps WHERE identifier=? AND channel=?").bind(identifier,channel).run();return json({error:e.message},503)}
+  return json({ok:true,message:"Verification code sent. It expires in 10 minutes."});
+ }
+ if(path==="/api/fms/customer/otp/verify"&&request.method==="POST"){
+  let data;try{data=await request.json()}catch{return json({error:"Invalid JSON"},400)}
+  const channel=String(data.channel||"").toLowerCase();
+  let identifier=String(data.identifier||"").trim();
+  if(channel==="email")identifier=identifier.toLowerCase();else if(channel==="phone")identifier=identifier.replace(/[^0-9]/g,"");
+  const otp=String(data.otp||"").replace(/\D/g,"");
+  if(!["email","phone"].includes(channel)||otp.length!==6)return json({error:"Enter the six-digit verification code."},400);
+  const row=await env.DB.prepare("SELECT * FROM fms_customer_otps WHERE identifier=? AND channel=? AND expires_at>datetime('now') ORDER BY created_at DESC LIMIT 1").bind(identifier,channel).first();
+  if(!row)return json({error:"Code expired. Request a new code."},400);
+  if(Number(row.attempts)>=5)return json({error:"Too many incorrect attempts. Request a new code."},429);
+  const secret=env.CRM_SESSION_SECRET||env.FMS_OTP_SECRET;
+  const actual=await hmacHex(secret,channel+"|"+identifier+"|"+otp);
+  if(actual!==row.otp_hash){await env.DB.prepare("UPDATE fms_customer_otps SET attempts=attempts+1 WHERE id=?").bind(row.id).run();return json({error:"Incorrect verification code."},400)}
+  const found=channel==="email"?await env.DB.prepare("SELECT * FROM fms_customers WHERE email=?").bind(identifier).first():await env.DB.prepare("SELECT * FROM fms_customers WHERE phone=?").bind(identifier).first();
+  const customerId=found?.id||uid("cus"),fullName=safeText(data.fullName||found?.full_name||"",100);
+  if(!found)await env.DB.prepare("INSERT INTO fms_customers(id,full_name,email,phone,email_verified,phone_verified) VALUES(?,?,?,?,?,?)").bind(customerId,fullName,channel==="email"?identifier:null,channel==="phone"?identifier:null,channel==="email"?1:0,channel==="phone"?1:0).run();
+  else await env.DB.prepare(channel==="email"?"UPDATE fms_customers SET email_verified=1,updated_at=datetime('now') WHERE id=?":"UPDATE fms_customers SET phone_verified=1,updated_at=datetime('now') WHERE id=?").bind(customerId).run();
+  await env.DB.prepare("DELETE FROM fms_customer_otps WHERE identifier=? AND channel=?").bind(identifier,channel).run();
+  const token=crypto.randomUUID()+crypto.randomUUID(),tokenHash=await sha256Hex(token);
+  await env.DB.prepare("INSERT INTO fms_customer_sessions(token_hash,customer_id,expires_at) VALUES(?,?,datetime('now','+30 days'))").bind(tokenHash,customerId).run();
+  const g=guestIdFrom(data.guestId);if(g)await mergeCustomerCart(env,customerId,await sha256Hex("fms-guest:"+g));
+  return json({ok:true,customer:{id:customerId,fullName:fullName,email:channel==="email"?identifier:(found?.email||null),phone:channel==="phone"?identifier:(found?.phone||null)}},200,{"set-cookie":cookie("fms_customer_session",token,2592000)});
+ }
+ if(path==="/api/fms/customer/logout"&&request.method==="POST"){
+  const token=readCookie(request,"fms_customer_session");if(token)await env.DB.prepare("DELETE FROM fms_customer_sessions WHERE token_hash=?").bind(await sha256Hex(token)).run();
+  return json({ok:true},200,{"set-cookie":cookie("fms_customer_session","",0)});
+ }
+ if(path==="/api/fms/customer/me"&&request.method==="GET")return customer?json({authenticated:true,customer:{id:customer.id,fullName:customer.full_name,email:customer.email,phone:customer.phone}}):json({authenticated:false});
+ if(path==="/api/fms/cart"&&request.method==="GET"){
+  const key=customer?customer.id:guestKey;if(!key)return json({items:[]});
+  const row=await env.DB.prepare("SELECT items_json FROM fms_customer_carts WHERE owner_key=?").bind(key).first();
+  let items=[];try{items=JSON.parse(row?.items_json||"[]")}catch{}
+  return json({items,owner:customer?"customer":"guest"});
+ }
+ if(path==="/api/fms/cart"&&request.method==="PUT"){
+  let data;try{data=await request.json()}catch{return json({error:"Invalid JSON"},400)}
+  const key=customer?customer.id:guestKey,ownerType=customer?"customer":"guest";
+  if(!key)return json({error:"Guest session missing."},400);
+  if(!Array.isArray(data.items)||data.items.length>50)return json({error:"Invalid cart items."},400);
+  const clean=[];
+  for(const x of data.items){
+   const productId=safeText(x.productId,100),quantity=Math.floor(Number(x.quantity));
+   if(!productId||!Number.isInteger(quantity)||quantity<1||quantity>100)continue;
+   const product=await env.DB.prepare("SELECT id,unit,price_ready FROM fms_products WHERE id=? AND is_active=1").bind(productId).first();
+   if(!product||!Number(product.price_ready))continue;
+   const weightGrams=product.unit==="g"?Math.floor(Number(x.weightGrams)):0;
+   if(product.unit==="g"&&(!Number.isInteger(weightGrams)||weightGrams<1||weightGrams>5000))continue;
+   clean.push({productId,quantity,...(product.unit==="g"?{weightGrams}:{size:safeText(x.size,12)})});
+  }
+  await env.DB.prepare("INSERT INTO fms_customer_carts(owner_key,owner_type,items_json,updated_at) VALUES(?,?,?,datetime('now')) ON CONFLICT(owner_key) DO UPDATE SET items_json=excluded.items_json,owner_type=excluded.owner_type,updated_at=datetime('now')").bind(key,ownerType,JSON.stringify(clean)).run();
+  return json({ok:true,items:clean});
+ }
+ if(path==="/api/fms/customer/orders"&&request.method==="GET"){
+  if(!customer)return json({error:"Please sign in to view your orders."},401);
+  const {results}=await env.DB.prepare("SELECT id,reference,invoice_number,division,total_paise,currency,status,payment_status,created_at FROM fms_orders WHERE customer_id=? ORDER BY created_at DESC LIMIT 100").bind(customer.id).all();
+  return json({orders:results});
+ }
  if(path==="/api/fms/orders"&&request.method==="POST"){
   let data;try{data=await request.json()}catch{return json({error:"Invalid JSON"},400)}
   const name=safeText(data.customerName,100),phone=safeText(data.customerPhone,30),address=safeText(data.address,500),division=safeText(data.division,20).toLowerCase();
