@@ -39,10 +39,11 @@ async function googleCredential(response){
   const result=await api("/api/fms/customer/google",{credential:response.credential,guestId});
   customer=result.customer;
   $("welcomeModal").classList.add("hidden");
-  $("loginModal").classList.add("hidden");
+  $("accountBtn").textContent="My Account";
+  $("loginModal").classList.remove("hidden");
   const server=await api("/api/fms/cart?guestId="+encodeURIComponent(guestId));
   cartItems=server.items||cartItems;saveLocal();renderProducts();renderRecent();showAccount();
-  setStatus("loginStatus","Signed in with Google. Your guest cart and orders are linked to your account.");
+  setStatus("loginStatus","✓ Signed in with Google as "+(customer.fullName||customer.email)+". Your account and orders are available below.");
  }catch(e){setStatus("loginStatus",e.message,true)}
 }
 async function initGoogleLogin(){
@@ -71,8 +72,8 @@ function renderGoogleButton(clientId){
 }
 function openLogin(){ $("loginModal").classList.remove("hidden");$("accountArea").classList.toggle("hidden",!customer);initGoogleLogin();if(customer)showAccount()}
 $("accountBtn").onclick=openLogin;$("cartJump").onclick=()=>$("cartSection").scrollIntoView({behavior:"smooth"});$("division").addEventListener("change",renderProducts);$("search").addEventListener("input",()=>{renderProducts();const q=$("search").value.trim();if(q.length>=2)trackActivity("search",{query:q})});$("clearCart").onclick=()=>{cartItems=[];persistCart();renderProducts()};$("continueGuest").onclick=()=>{$("welcomeModal").classList.add("hidden");localStorage.setItem("fms_welcome_seen","1")};$("welcomeLogin").onclick=()=>{$("welcomeModal").classList.add("hidden");openLogin()};$("closeLogin").onclick=()=>$("loginModal").classList.add("hidden");
-$("logout").onclick=async()=>{try{await api("/api/fms/customer/logout",{})}catch{}customer=null;$("accountArea").classList.add("hidden");setStatus("loginStatus","You have signed out.")};
+$("logout").onclick=async()=>{try{await api("/api/fms/customer/logout",{})}catch{}customer=null;$("accountBtn").textContent="Login / My Account";$("accountArea").classList.add("hidden");$("loginModal").classList.add("hidden");setStatus("loginStatus","You have signed out.")};
 $("place").onclick=async()=>{try{$("status").classList.add("hidden");if(!cartItems.length)throw new Error("Your cart is empty. Add at least one product.");const divisions=[...new Set(cartItems.map(x=>products.find(p=>p.id===x.productId)?.division).filter(Boolean))];const d=await api("/api/fms/orders",{customerName:$("name").value||customer?.fullName||"",customerPhone:$("phone").value||customer?.phone||"",address:$("address").value,division:divisions.length>1?"mixed":(divisions[0]||"masala"),items:cartItems});selectedOrder=d;$("paymentActions").classList.remove("hidden");$("orderInfo").textContent="Reference: "+d.reference+"\nOrder created. Total: "+fmt(d.totalPaise)+"\nPlease complete payment below.";$("place").disabled=true}catch(e){setStatus("status",e.message,true)}};
 $("pay").onclick=async()=>{try{if(!selectedOrder)throw new Error("Create an order first.");const p=await api("/api/fms/orders/"+encodeURIComponent(selectedOrder.orderId)+"/payment",{});const checkout=new Razorpay({key:p.keyId,amount:p.amount,currency:p.currency,name:"FM ANU NOOR",description:"Order "+p.reference,order_id:p.razorpayOrderId,prefill:{name:p.customerName,contact:p.customerPhone},notes:{reference:p.reference},theme:{color:"#173f30"},handler:async response=>{try{await api("/api/fms/orders/"+encodeURIComponent(selectedOrder.orderId)+"/verify-payment",response);$("orderInfo").textContent="Payment verified! Order "+p.reference+" is confirmed. Your invoice is ready.";$("invoice").href="/api/fms/orders/"+encodeURIComponent(selectedOrder.orderId)+"/invoice";$("invoice").classList.remove("hidden");$("pay").disabled=true;cartItems=[];persistCart();renderProducts()}catch(e){setStatus("status","Payment response received but verification is pending: "+e.message,true)}}});checkout.on("payment.failed",r=>setStatus("status",r.error?.description||"Payment failed. You can retry.",true));checkout.open()}catch(e){setStatus("status",e.message,true)}};
-load().then(()=>{if(!customer&&!localStorage.getItem("fms_welcome_seen")){$("welcomeModal").classList.remove("hidden");localStorage.setItem("fms_welcome_seen","1")}}).catch(e=>setStatus("status",e.message,true));
+load().then(()=>{if(customer)$("accountBtn").textContent="My Account";if(!customer&&!localStorage.getItem("fms_welcome_seen")){$("welcomeModal").classList.remove("hidden");localStorage.setItem("fms_welcome_seen","1")}}).catch(e=>setStatus("status",e.message,true));
 </script></body></html>
