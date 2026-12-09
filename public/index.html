@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#123b2d"><meta name="description" content="Shop FM ANU NOOR spices, masalas and garments.">
+<meta name="theme-color" content="#123b2d"><meta name="description" content="Shop FM ANU NOOR masalas and spices.">
 <title>FM ANU NOOR | Online Shopping</title>
 <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
 <style>
@@ -101,19 +101,83 @@ body{background:var(--fms-bg)}.shophead{background:linear-gradient(110deg,#f5c58
 .footer-info p{font-size:12px;line-height:1.5;margin:0 0 12px;color:#565959}
 .fms-footer small{display:block;padding-top:10px;color:#565959;font-size:10px}
 @media(max-width:650px){.fms-footer{padding:12px;margin-top:10px}.footer-links{gap:7px 12px}.footer-info>summary{padding:9px 2px}.checkout-details{padding:0 10px 10px}.checkout-fields .field{margin:8px 0}}
+
+/* Compact FMStore horizontal masala catalogue */
+:root{--fms-sky:#75d5f5;--fms-sky-deep:#167da4}
+body{font-size:13px;line-height:1.38;background:#eaf7fc}
+.shophead{background:#d8f1fb}
+.headinner{gap:8px;padding:7px 12px}
+.brandtag{font-size:9px}
+.searchbar{height:40px}
+.searchbar input{font-size:13px}
+.searchbar button{font-size:13px;padding:0 13px;background:#76d7f6}
+.categorybar{background:#14506a}
+.categoryinner{padding:4px 10px}
+.catlink{font-size:11px;padding:6px 9px}
+.shell{padding:9px 10px}
+.fms-shortcuts{gap:7px;padding:8px 10px;background:#eaf7fc}
+.fms-shortcuts a{flex-basis:72px;min-height:67px;padding:7px 5px;font-size:10px}
+.fms-shortcuts .shortcut-icon{font-size:20px;margin-bottom:3px}
+.fms-delivery{margin:7px 10px 0;padding:8px 11px;font-size:11px}
+.fms-home-title{font-size:16px;margin-bottom:7px}
+.fms-reco{gap:7px;padding-bottom:7px}
+.fms-reco-card{flex-basis:116px;padding:7px;font-size:11px}
+.fms-reco-card .reco-img{height:65px;font-size:28px;margin-bottom:5px}
+.fms-reco-card small{font-size:9px}
+.hero{min-height:0;padding:13px 14px;border-radius:9px}
+.hero h1{font-size:20px;margin:5px 0}
+.hero p{font-size:11px;line-height:1.4}
+.herofoot{font-size:9px;margin-top:7px}
+.hero .primary,.hero .tab{font-size:11px;padding:8px 12px!important}
+.layout{display:block;margin-top:8px}
+.panel{padding:9px;border-radius:9px}
+.sectionhead{display:flex;align-items:center;margin-bottom:8px}
+.sectionhead h2{font-size:15px}
+.sectionhead .hint{font-size:10px}
+#catalog.catalog{display:flex;flex-flow:row nowrap;gap:9px;overflow-x:auto;overflow-y:hidden;padding:2px 1px 10px;scroll-snap-type:x mandatory;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain;scrollbar-width:thin}
+#catalog .product{flex:0 0 174px;width:174px;min-width:0;padding:8px;gap:5px;border:1px solid #c8e3ed;border-radius:9px;background:#fff;scroll-snap-align:start}
+#catalog .product-visual{height:104px;min-height:104px;border-radius:7px;background:#e7f5fa;display:grid;place-items:center;overflow:hidden}
+#catalog .product-visual img{width:100%;height:100%;object-fit:contain}
+#catalog .product h3{font-size:12px;line-height:1.25;min-height:30px;color:#12627d}
+#catalog .sku{font-size:9px}
+#catalog .price{font-size:14px}
+#catalog .subtext,#catalog .addhint,#catalog .product label{font-size:9px}
+#catalog .weightrow{gap:4px}
+#catalog .weightrow input,#catalog .weightrow select{padding:6px;font-size:11px}
+#catalog .product-controls{gap:4px}
+#catalog .add-to-cart{font-size:11px;padding:8px 7px;border-radius:7px;background:#75d5f5;color:#102d3b;border:1px solid #55bde2;font-weight:750}
+#catalog .pending{font-size:10px;padding:6px}
+.cartpanel{margin-top:9px;padding:10px}
+.cartpanel h2{font-size:15px}
+.cartpanel .hint,.cartitem,.cartempty{font-size:11px}
+.grand{margin:8px 0;font-size:12px}
+.grand strong{font-size:17px}
+.checkout{margin-top:8px;padding-top:8px}
+.checkout h3,.checkout-details summary{font-size:12px}
+.field{gap:3px;margin:6px 0}
+.field label,.field-hint{font-size:10px}
+.field input,.field textarea{font-size:12px;padding:8px}
+.primary,.secondary{font-size:12px;padding:9px 11px}
+.footer{padding:12px 8px;font-size:10px}
+.footer-info{margin:5px 0}
+.mobilebar{padding:6px 4px calc(6px + env(safe-area-inset-bottom))}
+.mobilebar a{font-size:10px}
+.mobilebar span{font-size:18px}
+@media(min-width:700px){#catalog .product{flex-basis:205px;width:205px}#catalog .product-visual{height:125px;min-height:125px}}
+@media(max-width:650px){body{padding-bottom:62px}.headinner{padding:6px 9px;gap:6px}.headactions{font-size:10px}.searchbar{height:38px}.searchbar input{font-size:12px}.categoryinner{padding:3px 7px}.shell{padding:7px}.hero{padding:11px 12px}.hero h1{font-size:18px}.layout{margin-top:7px}.panel{padding:8px}.sectionhead{display:flex}.sectionhead .hint{margin:0;font-size:9px}.cartpanel{position:static}#catalog .product{flex-basis:158px;width:158px;padding:7px}#catalog .product-visual{height:90px;min-height:90px}.mobilebar{padding:5px 4px calc(5px + env(safe-area-inset-bottom))}}
 </style>
 </head>
 <body>
 <header class="shophead"><div class="headinner">
-<a class="brand" href="/"><div class="brandmark">AN</div><div><div class="brandname">FM ANU NOOR</div><div class="brandtag">SPICES & GARMENTS</div></div></a>
-<form class="searchbar" onsubmit="return false"><input id="productSearch" type="search" placeholder="Search for masala, spices and garments..." aria-label="Search products"><button type="button" id="searchBtn">Search</button></form>
+<a class="brand" href="/"><div class="brandmark">AN</div><div><div class="brandname">FM ANU NOOR</div><div class="brandtag">MASALAS & SPICES</div></div></a>
+<form class="searchbar" onsubmit="return false"><input id="productSearch" type="search" placeholder="Search masala and spices..." aria-label="Search products"><button type="button" id="searchBtn">Search</button></form>
 <div class="headactions"><button class="headaction account-action" id="accountBtn" type="button" style="border:1px solid #ffffff70;background:transparent;border-radius:9px;padding:8px 11px;cursor:pointer">👤 <span id="accountLabel">My Account</span></button><a class="headaction" href="https://wa.me/919360752255"><span>☏</span><span class="supportlabel">Support</span></a><a class="headaction" href="#cart"><span>🛒</span><span>Cart</span><span class="cartcount" id="headerCartCount">0</span></a></div>
 </div></header>
-<nav class="categorybar"><div class="categoryinner"><a class="catlink active" href="#catalog">All products</a><a class="catlink" href="#catalog" id="navMasala">Masala & Spices</a><a class="catlink" href="#catalog" id="navGarments">Garments</a><a class="catlink" href="#support">Customer support</a></div></nav>
+<nav class="categorybar"><div class="categoryinner"><a class="catlink active" href="#catalog">All products</a><a class="catlink" href="#catalog" id="navMasala">Masala & Spices</a><a class="catlink" href="#support">Customer support</a></div></nav>
 <div class="fms-shortcuts" aria-label="Shopping shortcuts">
 <a href="#catalog"><span class="shortcut-icon">⚡</span>Offers</a>
 <a href="#catalog" id="shortcutMasala"><span class="shortcut-icon">🌶️</span>Masala</a>
-<a href="#catalog" id="shortcutGarments"><span class="shortcut-icon">👕</span>Garments</a>
+
 <a href="#cart"><span class="shortcut-icon">🛒</span>My basket</a>
 <a href="#accountModal" id="shortcutAccount"><span class="shortcut-icon">👤</span>My account</a>
 </div>
@@ -121,14 +185,14 @@ body{background:var(--fms-bg)}.shophead{background:linear-gradient(110deg,#f5c58
 <main class="shell">
 <section style="margin:0 0 14px"><h2 class="fms-home-title">Explore FM ANU NOOR</h2><div class="fms-reco">
 <a class="fms-reco-card" href="#catalog" id="recoMasala"><div class="reco-img">🌶️</div>Masala & spices<small>Freshly packed favourites</small></a>
-<a class="fms-reco-card" href="#catalog" id="recoGarments"><div class="reco-img">👗</div>Garments<small>Browse latest styles</small></a>
+
 <a class="fms-reco-card" href="#cart"><div class="reco-img">🛍️</div>Your basket<small>Review selected items</small></a>
 <a class="fms-reco-card" href="#support"><div class="reco-img">💬</div>Need help?<small>Contact our support team</small></a>
 </div></section>
-<section class="hero"><div><div class="eyebrow">WELCOME TO FM ANU NOOR</div><h1>Shop everyday favourites at great prices.</h1><p>Explore FM ANU NOOR masalas, spices and garments. Great value, simple shopping and secure checkout.</p><div class="herofoot">QUALITY · VALUE · TRUST</div><div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:18px"><button type="button" id="heroSignIn" class="primary" style="width:auto;padding:11px 18px;background:#e6bd70;color:#173b2c">Sign in with Google / My Account</button><a href="#catalog" class="tab" style="background:#ffffff18;color:white;border-color:#ffffff55">Shop products</a></div></div><div class="herooffer"><strong>FMS</strong>Shop with confidence</div></section>
+<section class="hero"><div><div class="eyebrow">WELCOME TO FM ANU NOOR</div><h1>Shop everyday favourites at great prices.</h1><p>Explore our freshly packed masalas and spices. Easy shopping and secure checkout.</p><div class="herofoot">QUALITY · VALUE · TRUST</div><div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:18px"><button type="button" id="heroSignIn" class="primary" style="width:auto;padding:11px 18px;background:#e6bd70;color:#173b2c">Sign in with Google / My Account</button><a href="#catalog" class="tab" style="background:#ffffff18;color:white;border-color:#ffffff55">Shop products</a></div></div><div class="herooffer"><strong>FMS</strong>Shop with confidence</div></section>
 <div class="layout">
 <section class="panel" id="products-section"><div class="sectionhead"><h2>Shop by category</h2><span class="hint">Select weight and quantity for masala products</span></div>
-<div class="tabs" role="group" aria-label="Product category"><button class="tab" id="masalaTab" aria-pressed="true" type="button">Masala & Spices</button><button class="tab" id="garmentsTab" aria-pressed="false" type="button">Garments</button></div>
+
 <div id="catalog" class="catalog"><p class="hint">Loading products…</p></div><div id="catalogStatus" class="notice hidden" role="status"></div>
 </section>
 <aside class="panel cartpanel" id="cart"><h2>Your shopping cart</h2><div class="hint">Review your selected items</div><div id="cartItems" class="cartempty">Your basket is empty. Add a product to begin.</div><div class="grand"><span>Grand total</span><strong id="total">₹0.00</strong></div>
@@ -147,7 +211,7 @@ body{background:var(--fms-bg)}.shophead{background:linear-gradient(110deg,#f5c58
 const $=id=>document.getElementById(id);let products=[],division="masala",cart=new Map(),selectedOrder=null,customer=null;const guestId=(()=>{let v=localStorage.getItem("fms_guest_id");if(!v){v=crypto.randomUUID();localStorage.setItem("fms_guest_id",v)}return v})();
 function applySearch(){const q=String($("productSearch")?.value||"").trim().toLocaleLowerCase();document.querySelectorAll("#catalog .product").forEach(card=>{card.hidden=!!q&&!card.textContent.toLocaleLowerCase().includes(q)});}
 $("productSearch")?.addEventListener("input",applySearch);$("searchBtn")?.addEventListener("click",applySearch);
-$("navMasala")?.addEventListener("click",()=>switchDivision("masala"));$("navGarments")?.addEventListener("click",()=>switchDivision("garments"));
+$("navMasala")?.addEventListener("click",()=>document.getElementById("products-section")?.scrollIntoView({behavior:"smooth"}));
 const fmt=p=>"₹"+(Number(p||0)/100).toFixed(2);
 async function api(path,body,method){const r=await fetch(path,{method:method||(body?"POST":"GET"),credentials:"same-origin",headers:{...(body?{"content-type":"application/json"}:{}),"x-fms-guest-id":guestId},body:body?JSON.stringify(body):undefined});const d=await r.json().catch(()=>({error:"Unexpected server response"}));if(!r.ok)throw new Error(d.error||"Request failed");return d}
 function itemAmount(p,weight,qty){return Math.round(Number(p.price_paise)*Number(weight||0)/Number(p.base_weight_grams||500))*Number(qty||0)}
@@ -156,8 +220,7 @@ function updateCart(){let total=0;const host=$("cartItems");host.replaceChildren
 function setQty(p,weight,qty){if(qty>0)cart.set(p.id,{weight,qty});else cart.delete(p.id);saveCart();updateCart();const amount=$("line-"+p.id);if(amount)amount.textContent=qty>0?fmt(itemAmount(p,weight,qty)):"Add quantity to basket"}
 function render(){const host=$("catalog");host.replaceChildren();if(!products.length){host.textContent="Products are temporarily unavailable. Please refresh in a moment or contact FMStore support.";return}products.filter(p=>p.division===division).forEach(p=>{const card=document.createElement("article");card.className="product";const visual=document.createElement("div");visual.className="product-visual";const imageUrl=String(p.image_url||p.image||p.photo_url||"").trim();if(imageUrl&&/^https:\/\//i.test(imageUrl)){const img=document.createElement("img");img.src=imageUrl;img.alt=p.name;img.loading="lazy";img.onerror=()=>{img.remove();visual.textContent=p.division==="garments"?"👕":"🌶️"};visual.append(img)}else visual.textContent=p.division==="garments"?"👕":"🌶️";const h=document.createElement("h3");h.textContent=p.name;const sku=document.createElement("div");sku.className="sku";sku.textContent=p.sku||"FM ANU NOOR";const price=document.createElement("div");price.className="price";const ready=Number(p.price_ready)===1&&Number(p.price_paise)>0;price.textContent=ready?(p.unit==="g"?fmt(p.price_paise)+" / "+Number(p.base_weight_grams||500)+" g":fmt(p.price_paise)+" / piece"):"Price to be confirmed";card.append(visual,h,sku,price);if(!ready){const pending=document.createElement("div");pending.className="pending";pending.textContent="Price to be confirmed";card.append(pending)}else{let wi=null,qi=null;const controls=document.createElement("div");controls.className="product-controls";if(p.unit==="g"){const weightLabel=document.createElement("label");weightLabel.textContent="Weight (grams)";wi=document.createElement("input");wi.type="number";wi.min="50";wi.max="5000";wi.step="10";wi.value=String(cart.get(p.id)?.weight||500);wi.setAttribute("aria-label",p.name+" weight in grams");const qtyLabel=document.createElement("label");qtyLabel.textContent="Packs";qi=document.createElement("input");qi.type="number";qi.min="1";qi.max="100";qi.step="1";qi.value=String(cart.get(p.id)?.weight===Number(wi.value)?cart.get(p.id)?.qty||1:1);qi.setAttribute("aria-label",p.name+" packs");controls.append(weightLabel,wi,qtyLabel,qi)}else{const qtyLabel=document.createElement("label");qtyLabel.textContent="Quantity";qi=document.createElement("input");qi.type="number";qi.min="1";qi.max="100";qi.step="1";qi.value=String(cart.get(p.id)?.qty||1);qi.setAttribute("aria-label",p.name+" quantity");controls.append(qtyLabel,qi)}const add=document.createElement("button");add.type="button";add.className="add-to-cart";add.textContent=cart.has(p.id)?"Update basket":"Add to cart";add.onclick=()=>{const weight=wi?Number(wi.value):0;const qty=Number(qi.value);if(wi&&(!Number.isInteger(weight)||weight<50||weight>5000)){alert("Please enter a weight between 50 g and 5,000 g.");return}if(!Number.isInteger(qty)||qty<1||qty>100){alert("Please enter a quantity between 1 and 100.");return}setQty(p,weight,qty);add.textContent="✓ Added to cart";add.classList.add("added");$("cart").scrollIntoView({behavior:"smooth",block:"nearest"});setTimeout(()=>{if(add.isConnected){add.textContent="Update basket";add.classList.remove("added")}},1400)};card.append(controls,add)}host.append(card)});updateCart();applySearch()}
 async function load(){try{const d=await api("/api/fms/catalog");products=d.products||[];let saved=[];try{saved=JSON.parse(localStorage.getItem("fms_cart_v1")||"[]")}catch{}try{const remote=await api("/api/fms/cart?guestId="+encodeURIComponent(guestId));const items=remote.items?.length?remote.items:saved.map(([productId,v])=>({productId,quantity:v.qty,weightGrams:v.weight}));cart=new Map(items.map(x=>[x.productId,{weight:Number(x.weightGrams||0),qty:Number(x.quantity||0)}]));if(items.length&&!remote.items?.length)saveCart()}catch{cart=new Map(saved)}render();await restoreCustomer()}catch(e){$("catalogStatus").textContent=e.message;$("catalogStatus").classList.remove("hidden")}}
-function switchDivision(next){division=next;$("masalaTab").setAttribute("aria-pressed",String(next==="masala"));$("garmentsTab").setAttribute("aria-pressed",String(next==="garments"));load()}
-$("masalaTab").onclick=()=>switchDivision("masala");$("garmentsTab").onclick=()=>switchDivision("garments");
+
 const checkoutDraft=(()=>{try{return JSON.parse(localStorage.getItem("fms_checkout_draft")||"{}")}catch{return {}}})();["name","phone","address"].forEach(id=>{const el=$(id);if(checkoutDraft[id])el.value=checkoutDraft[id];el.addEventListener("input",()=>{const draft={};["name","phone","address"].forEach(key=>draft[key]=$(key).value);localStorage.setItem("fms_checkout_draft",JSON.stringify(draft));updateCart()})});
 $("place").onclick=async()=>{try{$("status").classList.add("hidden");const missing=[["name","Enter your full name."],["phone","Enter your WhatsApp number."],["address","Enter your complete delivery address and PIN code."]].find(([id])=>!$(id).value.trim());if(missing){$("status").textContent=missing[1];$("status").classList.remove("hidden");document.querySelector(".checkout-details").open=true;$(missing[0]).focus();$(missing[0]).scrollIntoView({behavior:"smooth",block:"center"});return}if($( "phone").value.replace(/\D/g,"").length<10)throw new Error("Enter a valid WhatsApp number.");$("status").classList.add("hidden");const items=[...cart.entries()].map(([productId,v])=>({productId,quantity:v.qty,weightGrams:v.weight}));if(!items.length)throw new Error("Please add at least one product to your basket.");const d=await api("/api/fms/orders",{customerName:$("name").value,customerPhone:$("phone").value,address:$("address").value,division,items});selectedOrder=d;$("paymentActions").classList.remove("hidden");$("orderInfo").textContent="Order reference: "+d.reference+"\nTotal: "+fmt(d.totalPaise)+"\nYour order has been created. Complete payment to confirm it.";$("place").disabled=true}catch(e){$("status").textContent=e.message;$("status").classList.remove("hidden")}};
 $("pay").onclick=async()=>{try{if(!selectedOrder)throw new Error("Create an order first.");const p=await api("/api/fms/orders/"+encodeURIComponent(selectedOrder.orderId)+"/payment",{});const checkout=new Razorpay({key:p.keyId,amount:p.amount,currency:p.currency,name:"FM ANU NOOR",description:"Order "+p.reference,order_id:p.razorpayOrderId,prefill:{name:p.customerName,contact:p.customerPhone},notes:{reference:p.reference},theme:{color:"#176b4d"},handler:async response=>{try{await api("/api/fms/orders/"+encodeURIComponent(selectedOrder.orderId)+"/verify-payment",response);$("orderInfo").textContent="Payment verified. Reference: "+p.reference+"\nYour order is confirmed. Invoice delivery will be sent to your WhatsApp.";$("invoice").href="/api/fms/orders/"+encodeURIComponent(selectedOrder.orderId)+"/invoice";$("invoice").classList.remove("hidden");$("pay").disabled=true}catch(e){$("status").textContent="Payment verification pending: "+e.message;$("status").classList.remove("hidden")}}});checkout.on("payment.failed",r=>{$("status").textContent=r.error?.description||"Payment failed. You can retry.";$("status").classList.remove("hidden")});checkout.open()}catch(e){$("status").textContent=e.message;$("status").classList.remove("hidden")}};
@@ -207,7 +270,7 @@ async function initGoogle(){try{const c=await api("/api/fms/customer/google/conf
 async function openAccount(){ $("accountModal").classList.remove("hidden"); await restoreCustomer(); if(!customer)initGoogle(); } $("accountBtn").onclick=openAccount; $("heroSignIn").onclick=openAccount;
 $("closeAccount").onclick=()=>$("accountModal").classList.add("hidden");
 $("signOut").onclick=async()=>{try{await api("/api/fms/customer/logout",{});customer=null;setCustomer(null);showAccountStatus("You have signed out. You can continue shopping as a guest.")}catch(e){showAccountStatus(e.message,true)}};
-$("shortcutMasala").onclick=()=>switchDivision("masala");$("shortcutGarments").onclick=()=>switchDivision("garments");$("recoMasala").onclick=()=>switchDivision("masala");$("recoGarments").onclick=()=>switchDivision("garments");$("shortcutAccount").onclick=(e)=>{e.preventDefault();openAccount()};$("openShopping").onclick=()=>{$("accountModal").classList.add("hidden");$("products-section").scrollIntoView({behavior:"smooth"})};$("openOrders").onclick=()=>{if(customer)loadMyOrders();else showAccountStatus("Sign in with Google to view your saved orders.")};$("openHelp").onclick=()=>window.open("https://wa.me/919360752255","_blank","noopener");$("openPrivacy").onclick=()=>showAccountStatus("Your account uses Google sign-in. You can sign out from this account window. Guest checkout remains available.");
+$("shortcutMasala").onclick=()=>document.getElementById("products-section")?.scrollIntoView({behavior:"smooth"});$("recoMasala").onclick=()=>document.getElementById("products-section")?.scrollIntoView({behavior:"smooth"});$("shortcutAccount").onclick=(e)=>{e.preventDefault();openAccount()};$("openShopping").onclick=()=>{$("accountModal").classList.add("hidden");$("products-section").scrollIntoView({behavior:"smooth"})};$("openOrders").onclick=()=>{if(customer)loadMyOrders();else showAccountStatus("Sign in with Google to view your saved orders.")};$("openHelp").onclick=()=>window.open("https://wa.me/919360752255","_blank","noopener");$("openPrivacy").onclick=()=>showAccountStatus("Your account uses Google sign-in. You can sign out from this account window. Guest checkout remains available.");
 async function trackOrder(){const host=$("trackResult");host.classList.remove("hidden");host.textContent="Checking your order…";try{const ref=$("trackRef").value.trim(),phone=$("trackPhone").value.trim();if(!ref||!phone)throw new Error("Enter both order reference and WhatsApp number.");const d=await api("/api/fms/track?reference="+encodeURIComponent(ref)+"&phone="+encodeURIComponent(phone));const o=d.order;host.replaceChildren();const title=document.createElement("strong");title.textContent=o.reference+" · "+fmt(o.total_paise);const status=document.createElement("div");status.className="track-status";status.textContent="Order: "+String(o.status||"").replaceAll("_"," ");const payment=document.createElement("p");payment.textContent="Payment: "+(o.payment_status==="paid"?"Paid ✓":"Pending payment");const date=document.createElement("p");date.textContent="Last updated: "+(o.updated_at||o.created_at||"");host.append(title,status,payment,date);if(o.payment_status!=="paid"&&o.status!=="cancelled"){const pay=document.createElement("button");pay.className="primary";pay.type="button";pay.textContent="Pay now · UPI / Cards";pay.addEventListener("click",()=>startHistoricalPayment(o));host.append(pay)}if(o.payment_status==="paid"){const invoice=document.createElement("a");invoice.href="/api/fms/orders/"+encodeURIComponent(o.id)+"/invoice";invoice.textContent="View invoice";invoice.style.display="block";host.append(invoice)}}catch(e){host.textContent=e.message}}$("trackBtn").addEventListener("click",trackOrder);
 async function loadAdminProducts(){const host=$("adminProducts"),status=$("adminStatus");status.classList.remove("hidden");status.textContent="Loading inventory…";host.replaceChildren();try{const d=await api("/api/fms/products");status.textContent="Inventory loaded. Prices are INR; stock is units/packs.";for(const p of d.products||[]){const row=document.createElement("div");row.className="admin-product";const name=document.createElement("strong");name.textContent=p.name+" · "+p.sku;const price=document.createElement("input");price.type="number";price.min="0";price.step="0.01";price.value=(Number(p.price_paise||0)/100).toFixed(2);const stock=document.createElement("input");stock.type="number";stock.min="0";stock.step="1";stock.value=String(p.stock_qty||0);const save=document.createElement("button");save.type="button";save.className="primary";save.textContent="Save";save.onclick=async()=>{try{save.disabled=true;await api("/api/fms/products/"+encodeURIComponent(p.id),{price_rupees:Number(price.value),stock_qty:Number(stock.value),price_ready:Number(price.value)>0});status.textContent=p.name+" updated.";await loadAdminProducts()}catch(e){status.textContent=e.message}finally{save.disabled=false}};row.append(name,price,stock,save);host.append(row)}}catch(e){status.textContent=e.message+" · Sign in to FMStore admin/CRM first."}}
 load();
