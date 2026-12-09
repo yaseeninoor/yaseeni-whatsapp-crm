@@ -50,6 +50,33 @@ body{background:#fff;color:#0f1111;font-family:Arial,Helvetica,sans-serif}
 :root{--fms-navy:#172337;--fms-saffron:#ffca55;--fms-teal:#087e8b;--fms-bg:#f4f6f8}
 body{background:var(--fms-bg)}.shophead{background:linear-gradient(110deg,#f5c58c,#f9d7a8);color:#172337}.brandname{color:#172337}.brandtag{color:#61482c}.brandmark{background:#172337;color:#ffd36b;border-radius:12px}.searchbar{border:2px solid #d3a45f;border-radius:9px}.searchbar button{background:#172337;color:#fff}.headaction,.account-action{color:#172337!important}.categorybar{background:#172337}.categoryinner{gap:8px}.catlink{border-radius:20px}.fms-shortcuts{background:#f4f6f8}.fms-shortcuts a{border-radius:15px;box-shadow:0 2px 7px #1723370b}.fms-delivery{background:#eaf1f3;border:1px solid #d6e2e5}.hero{border-radius:18px;background:linear-gradient(120deg,#172337 0%,#214c5c 62%,#e7a94b 150%);color:#fff;min-height:220px}.hero h1,.hero p{color:#fff}.hero .eyebrow,.herofoot{color:#ffda8a}.herooffer{background:#ffffff14;color:#fff;border-color:#ffffff55}.herooffer strong{color:#ffda8a}.panel{border-radius:14px}.product{border:1px solid #e1e6eb;border-radius:13px;padding:12px;box-shadow:0 2px 10px #17233708}.product-visual{height:145px;border-radius:10px;background:linear-gradient(145deg,#f7f3e9,#edf3f2);display:grid;place-items:center;overflow:hidden;font-size:54px}.product-visual img{width:100%;height:100%;object-fit:contain;mix-blend-mode:multiply}.product:before{display:none}.product h3{color:#172337;min-height:40px;font-size:14px}.sku{font-size:10px;color:#73808d}.price{color:#a93420}.product-controls{display:grid;grid-template-columns:1fr 1fr;gap:5px 8px;margin-top:2px}.product-controls label{font-size:11px;font-weight:700;color:#526170}.product-controls input{width:100%;min-width:0;padding:9px;border:1px solid #cbd4dc;border-radius:8px;background:#fff}.add-to-cart{width:100%;border:0;border-radius:22px;padding:11px 9px;background:linear-gradient(90deg,#ffd76b,#ffbd3e);color:#172337;font-weight:800;cursor:pointer;box-shadow:0 2px 5px #17233715}.add-to-cart:active{transform:scale(.98)}.add-to-cart.added{background:#d9f2e7;color:#12633e}.cartpanel{border:1px solid #e0e6eb;box-shadow:0 4px 18px #1723370c}.cartitem{align-items:center}.cartitem-info{min-width:0;flex:1}.cartitem-info strong{font-size:12px}.cart-qty{display:flex;align-items:center;gap:7px;margin-top:7px}.cart-qty button{width:27px;height:27px;border:1px solid #cbd4dc;border-radius:50%;background:#fff;font-weight:800;color:#172337}.cart-qty .cart-remove{width:auto;height:auto;border:0;border-radius:0;background:transparent;color:#087e8b;font-size:11px;padding:3px}.cart-line-total{white-space:nowrap;color:#172337}.primary{background:#ffd45f;color:#172337;border:1px solid #efbd45;border-radius:22px}.primary:hover{background:#ffc83d}.mobilebar{background:#172337;border:0}.mobilebar a,.mobilebar span{color:#fff}.mobilebar a:active{color:#ffd45f}
 @media(max-width:650px){.shell{padding:9px}.hero{min-height:205px;border-radius:14px}.hero h1{font-size:25px}.product{padding:9px}.product-visual{height:112px;font-size:43px}.product h3{font-size:13px;min-height:37px}.product-controls{grid-template-columns:1fr 1fr}.add-to-cart{font-size:13px;padding:10px 6px}.cartpanel{order:2}}
+
+/* Compact order history, account and mobile typography */
+.fms-order-row{border:1px solid #e1e5e5;border-radius:8px;padding:11px;margin:9px 0;background:#fff}
+.fms-order-top{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;font-size:13px;line-height:1.35;overflow-wrap:anywhere}
+.fms-order-top strong:last-child{white-space:nowrap;color:#b12704}
+.fms-order-row .hint{font-size:11px;line-height:1.4;margin-top:5px}
+.fms-order-payment{font-size:11px;font-weight:700;margin-top:7px}
+.fms-order-payment.is-paid{color:#087600}.fms-order-payment.is-pending{color:#946200}
+.fms-order-pay{width:auto;min-width:112px;margin-top:9px;padding:8px 16px;font-size:12px}
+#myOrders{font-size:12px;line-height:1.4;max-height:48vh;overflow:auto}
+.account-box{font-size:14px;line-height:1.45}
+.account-box h2{font-size:20px}.account-box h3{font-size:15px;margin:14px 0 7px}
+.account-box .hint{font-size:12px}
+.fms-account-links button{font-size:13px;padding:10px;line-height:1.35}
+.fms-account-links button span{font-size:10px;line-height:1.35}
+@media(max-width:650px){
+ .account-modal{padding:10px;align-items:center}
+ .account-box{width:100%;max-height:84dvh;padding:16px;border-radius:10px}
+ .account-box h2{font-size:18px}.account-box h3{font-size:14px}
+ .account-box .hint{font-size:11px}
+ .fms-account-links{gap:7px;margin:12px 0}
+ .fms-account-links button{padding:9px;font-size:12px}
+ .fms-account-links button span{font-size:10px}
+ .fms-order-row{padding:9px;margin:7px 0}
+ #myOrders{max-height:42dvh}
+}
+
 </style>
 </head>
 <body>
@@ -112,7 +139,43 @@ $("place").onclick=async()=>{try{$("status").classList.add("hidden");const items
 $("pay").onclick=async()=>{try{if(!selectedOrder)throw new Error("Create an order first.");const p=await api("/api/fms/orders/"+encodeURIComponent(selectedOrder.orderId)+"/payment",{});const checkout=new Razorpay({key:p.keyId,amount:p.amount,currency:p.currency,name:"FM ANU NOOR",description:"Order "+p.reference,order_id:p.razorpayOrderId,prefill:{name:p.customerName,contact:p.customerPhone},notes:{reference:p.reference},theme:{color:"#176b4d"},handler:async response=>{try{await api("/api/fms/orders/"+encodeURIComponent(selectedOrder.orderId)+"/verify-payment",response);$("orderInfo").textContent="Payment verified. Reference: "+p.reference+"\nYour order is confirmed. Invoice delivery will be sent to your WhatsApp.";$("invoice").href="/api/fms/orders/"+encodeURIComponent(selectedOrder.orderId)+"/invoice";$("invoice").classList.remove("hidden");$("pay").disabled=true}catch(e){$("status").textContent="Payment verification pending: "+e.message;$("status").classList.remove("hidden")}}});checkout.on("payment.failed",r=>{$("status").textContent=r.error?.description||"Payment failed. You can retry.";$("status").classList.remove("hidden")});checkout.open()}catch(e){$("status").textContent=e.message;$("status").classList.remove("hidden")}};
 
 function showAccountStatus(message,isError=false){const el=$("accountStatus");el.textContent=message;el.classList.remove("hidden");el.classList.toggle("error",isError)}
-async function loadMyOrders(){try{const d=await api("/api/fms/customer/orders");const host=$("myOrders");host.replaceChildren();(d.orders||[]).forEach(o=>{const row=document.createElement("div");row.style.cssText="display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)";const left=document.createElement("div");const ref=document.createElement("strong");ref.textContent=o.reference;const meta=document.createElement("div");meta.className="hint";meta.textContent=(o.created_at||"")+" · "+(o.status||"");left.append(ref,meta);const amount=document.createElement("strong");amount.textContent=fmt(o.total_paise);row.append(left,amount);host.append(row)});if(!host.children.length)host.textContent="No orders yet."}catch(e){$("myOrders").textContent=e.message}}
+async function startHistoricalPayment(order){
+ try{
+  showAccountStatus("Opening secure payment for "+order.reference+"…");
+  const p=await api("/api/fms/orders/"+encodeURIComponent(order.id)+"/payment",{});
+  if(!window.Razorpay)throw new Error("Payment checkout did not load. Refresh and try again.");
+  const checkout=new Razorpay({key:p.keyId,amount:p.amount,currency:p.currency,name:"FM ANU NOOR",description:"Order "+order.reference,order_id:p.razorpayOrderId,prefill:{name:p.customerName||customer?.fullName||"",contact:p.customerPhone||""},notes:{reference:order.reference},theme:{color:"#087e8b"},handler:async response=>{
+   try{await api("/api/fms/orders/"+encodeURIComponent(order.id)+"/verify-payment",response);showAccountStatus("Payment confirmed for "+order.reference+".");await loadMyOrders()}
+   catch(e){showAccountStatus("Payment verification pending: "+e.message,true)}
+  }});
+  checkout.on("payment.failed",r=>showAccountStatus(r.error?.description||"Payment failed. Please tap Pay now to retry.",true));
+  checkout.open();
+ }catch(e){showAccountStatus(e.message,true)}
+}
+async function loadMyOrders(){
+ const host=$("myOrders");host.textContent="Loading your orders…";
+ try{
+  const d=await api("/api/fms/customer/orders");host.replaceChildren();
+  (d.orders||[]).forEach(o=>{
+   const row=document.createElement("article");row.className="fms-order-row";
+   const top=document.createElement("div");top.className="fms-order-top";
+   const ref=document.createElement("strong");ref.textContent=o.reference;
+   const amount=document.createElement("strong");amount.textContent=fmt(o.total_paise);top.append(ref,amount);
+   const meta=document.createElement("div");meta.className="hint";meta.textContent=(o.created_at||"")+" · "+String(o.status||"").replaceAll("_"," ");
+   const payment=document.createElement("div");payment.className="fms-order-payment";
+   const paid=String(o.payment_status||"").toLowerCase()==="paid";
+   payment.textContent=paid?"✓ Paid": "Payment pending";
+   payment.classList.add(paid?"is-paid":"is-pending");
+   row.append(top,meta,payment);
+   if(!paid&& !["cancelled"].includes(String(o.status||"").toLowerCase())){
+    const pay=document.createElement("button");pay.type="button";pay.className="primary fms-order-pay";pay.textContent="Pay now";
+    pay.addEventListener("click",()=>startHistoricalPayment(o));row.append(pay);
+   }
+   host.append(row);
+  });
+  if(!host.children.length)host.textContent="No orders yet.";
+ }catch(e){host.textContent=e.message}
+}
 function setCustomer(c){customer=c;const displayName=String(c?.fullName||c?.email||"").trim();$("accountLabel").textContent=c?(displayName?displayName.split(/\s+/)[0]:"My Account"):"My Account";$("accountDetails").classList.toggle("hidden",!c);$("googleButton").classList.toggle("hidden",!!c);if(c){$("accountSummary").textContent="✓ Signed in as "+(c.fullName||c.email||"FMStore customer")+(c.email?" · "+c.email:"")+". Your account is active on this device.";loadMyOrders()}else{$("googleButton").classList.remove("hidden")}}
 async function restoreCustomer(){try{const d=await api("/api/fms/customer/me");if(d.authenticated)setCustomer(d.customer)}catch{}}
 async function googleSignIn(response){try{showAccountStatus("Verifying your Google account…");const d=await api("/api/fms/customer/google",{credential:response.credential,guestId});setCustomer(d.customer);const remote=await api("/api/fms/cart?guestId="+encodeURIComponent(guestId));if(remote.items?.length){cart=new Map(remote.items.map(x=>[x.productId,{weight:Number(x.weightGrams||0),qty:Number(x.quantity||0)}]));localStorage.setItem("fms_cart_v1",JSON.stringify([...cart.entries()]));render()}showAccountStatus("You are signed in. Your guest cart is now linked to your Google account.");}catch(e){showAccountStatus(e.message,true)}}
