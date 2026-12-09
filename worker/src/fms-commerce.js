@@ -7,7 +7,7 @@ const uid = (p)=>p+"_"+crypto.randomUUID();
 const money = (n)=>Math.round(Number(n)*100)/100;
 async function init(env){
  await env.DB.batch([
-  env.DB.prepare("CREATE TABLE IF NOT EXISTS fms_products(id TEXT PRIMARY KEY,division TEXT NOT NULL,name TEXT NOT NULL,sku TEXT UNIQUE,description TEXT,unit TEXT NOT NULL DEFAULT 'piece',price_paise INTEGER NOT NULL,base_weight_grams INTEGER NOT NULL DEFAULT 500,price_ready INTEGER NOT NULL DEFAULT 1,stock_qty INTEGER NOT NULL DEFAULT 0,is_active INTEGER NOT NULL DEFAULT 1,created_at TEXT NOT NULL DEFAULT(datetime('now')))"),
+  env.DB.prepare("CREATE TABLE IF NOT EXISTS fms_products(id TEXT PRIMARY KEY,division TEXT NOT NULL,name TEXT NOT NULL,sku TEXT UNIQUE,description TEXT,image_url TEXT,unit TEXT NOT NULL DEFAULT 'piece',price_paise INTEGER NOT NULL,base_weight_grams INTEGER NOT NULL DEFAULT 500,price_ready INTEGER NOT NULL DEFAULT 1,stock_qty INTEGER NOT NULL DEFAULT 0,is_active INTEGER NOT NULL DEFAULT 1,created_at TEXT NOT NULL DEFAULT(datetime('now')))"),
   env.DB.prepare("CREATE TABLE IF NOT EXISTS fms_orders(id TEXT PRIMARY KEY,reference TEXT NOT NULL UNIQUE,customer_name TEXT NOT NULL,customer_phone TEXT NOT NULL,customer_address TEXT,division TEXT NOT NULL,subtotal_paise INTEGER NOT NULL,total_paise INTEGER NOT NULL,currency TEXT NOT NULL DEFAULT 'INR',status TEXT NOT NULL DEFAULT 'pending_payment',payment_status TEXT NOT NULL DEFAULT 'unpaid',razorpay_order_id TEXT,razorpay_payment_id TEXT,invoice_number TEXT UNIQUE,source TEXT NOT NULL DEFAULT 'web',created_at TEXT NOT NULL DEFAULT(datetime('now')),updated_at TEXT NOT NULL DEFAULT(datetime('now')))"),
   env.DB.prepare("CREATE TABLE IF NOT EXISTS fms_order_items(id TEXT PRIMARY KEY,order_id TEXT NOT NULL REFERENCES fms_orders(id) ON DELETE CASCADE,product_id TEXT NOT NULL,product_name TEXT NOT NULL,sku TEXT,unit TEXT NOT NULL,quantity INTEGER NOT NULL,weight_grams INTEGER NOT NULL DEFAULT 500,unit_price_paise INTEGER NOT NULL,line_total_paise INTEGER NOT NULL)"),
   env.DB.prepare("CREATE TABLE IF NOT EXISTS fms_payment_events(id TEXT PRIMARY KEY,order_id TEXT NOT NULL,event_type TEXT NOT NULL,payment_id TEXT,payload_json TEXT,created_at TEXT NOT NULL DEFAULT(datetime('now')))"),
@@ -20,6 +20,8 @@ async function init(env){
   env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_fms_customer_activity ON fms_customer_activity(customer_id,created_at DESC)"),
   env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_fms_orders_created ON fms_orders(created_at DESC)")
  ]);
+ const productCols0=await env.DB.prepare("PRAGMA table_info(fms_products)").all();
+ if(!(productCols0.results||[]).some(x=>x.name==="image_url"))await env.DB.prepare("ALTER TABLE fms_products ADD COLUMN image_url TEXT").run();
  const orderCols=await env.DB.prepare("PRAGMA table_info(fms_orders)").all();
  const orderColNames=new Set((orderCols.results||[]).map(x=>x.name));
  if(!orderColNames.has("customer_id"))await env.DB.prepare("ALTER TABLE fms_orders ADD COLUMN customer_id TEXT").run();
@@ -30,8 +32,6 @@ async function init(env){
  if(!productColNames.has("price_ready"))await env.DB.prepare("ALTER TABLE fms_products ADD COLUMN price_ready INTEGER NOT NULL DEFAULT 1").run();
  const itemCols=await env.DB.prepare("PRAGMA table_info(fms_order_items)").all();
  if(!(itemCols.results||[]).some(x=>x.name==="weight_grams"))await env.DB.prepare("ALTER TABLE fms_order_items ADD COLUMN weight_grams INTEGER NOT NULL DEFAULT 500").run();
- await env.DB.prepare("UPDATE fms_products SET price_ready=0,price_paise=0 WHERE sku<>'FMS-MAS-005'").run();
- await env.DB.prepare("UPDATE fms_products SET price_ready=1,price_paise=10000,base_weight_grams=500,unit='g' WHERE sku='FMS-MAS-005'").run();
  const count=await env.DB.prepare("SELECT COUNT(*) AS n FROM fms_products").first();
  if(!Number(count?.n||0)){
   const rows=[
@@ -48,6 +48,7 @@ async function init(env){
   for(const [division,name,sku,description,price,unit] of rows) await env.DB.prepare("INSERT OR IGNORE INTO fms_products(id,division,name,sku,description,price_paise,unit,stock_qty,price_ready,base_weight_grams) VALUES(?,?,?,?,?,?,?,0,?,500)").bind(uid("prd"),division,name,sku,description,price,unit,sku==="FMS-MAS-005"?1:0).run();
  }
 }
+function validProductImage(value){return !value||(/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(value)&&value.length<=650000)||(/^https:\/\//i.test(value)&&value.length<=2000)}
 function refNo(){
  const d=new Date(),date=d.getUTCFullYear()+String(d.getUTCMonth()+1).padStart(2,"0")+String(d.getUTCDate()).padStart(2,"0");
  return "FMS-"+date+"-"+crypto.randomUUID().replaceAll("-","").slice(0,6).toUpperCase();
@@ -274,7 +275,7 @@ export async function handleFmsCommerce(request,env,path,session){
  const url=new URL(request.url);
  if(path==="/api/fms/catalog"&&request.method==="GET"){
   const division=url.searchParams.get("division");
-  let {results}=await env.DB.prepare("SELECT id,division,name,sku,description,unit,price_paise,base_weight_grams,price_ready,stock_qty FROM fms_products WHERE is_active=1 AND (? IS NULL OR division=?) ORDER BY division,name").bind(division,division).all();
+  let {results}=await env.DB.prepare("SELECT id,division,name,sku,description,image_url,unit,price_paise,base_weight_grams,price_ready,stock_qty FROM fms_products WHERE is_active=1 AND (? IS NULL OR division=?) ORDER BY division,name").bind(division,division).all();
   // Recovery: older catalogue rows may exist but have been left inactive.
   if(!results.length){
    const any=await env.DB.prepare("SELECT COUNT(*) AS n FROM fms_products WHERE (? IS NULL OR division=?)").bind(division,division).first();
@@ -547,11 +548,11 @@ export async function handleFmsCommerce(request,env,path,session){
  if(path==="/api/fms/products"&&request.method==="POST"){
   if(!session)return json({error:"Sign in required"},401);
   let d;try{d=await request.json()}catch{return json({error:"Invalid JSON"},400)}
-  const division=safeText(d.division,20).toLowerCase(),name=safeText(d.name,120),sku=safeText(d.sku,40).toUpperCase(),unit=safeText(d.unit,12).toLowerCase(),description=safeText(d.description,1000);
+  const division=safeText(d.division,20).toLowerCase(),name=safeText(d.name,120),sku=safeText(d.sku,40).toUpperCase(),unit=safeText(d.unit,12).toLowerCase(),description=safeText(d.description,1000),image_url=String(d.image_url||"").slice(0,650000);
   const weight=Math.floor(Number(d.base_weight_grams||500)),price=Math.round(Number(d.price_rupees||0)*100),stock=Math.floor(Number(d.stock_qty||0));
-  if(!["masala","garments"].includes(division)||!name||!sku||!["g","piece"].includes(unit)||!Number.isInteger(weight)||weight<1||weight>5000||!Number.isSafeInteger(price)||price<0||price>100000000||!Number.isInteger(stock)||stock<0||stock>1000000)return json({error:"Check category, product name, SKU, unit, weight, price and stock values."},400);
+  if(!["masala","garments"].includes(division)||!name||!sku||!["g","piece"].includes(unit)||!Number.isInteger(weight)||weight<1||weight>5000||!Number.isSafeInteger(price)||price<0||price>100000000||!Number.isInteger(stock)||stock<0||stock>1000000||!validProductImage(image_url))return json({error:"Check category, product name, SKU, unit, weight, price, stock and image."},400);
   const productId=uid("prd");
-  try{await env.DB.prepare("INSERT INTO fms_products(id,division,name,sku,description,unit,price_paise,base_weight_grams,price_ready,stock_qty,is_active) VALUES(?,?,?,?,?,?,?,?,?,?,1)").bind(productId,division,name,sku,description,unit,price,weight,d.price_ready?1:0,stock).run()}catch(e){return json({error:e.message.includes("UNIQUE")?"This SKU already exists. Use a unique SKU.":e.message},409)}
+  try{await env.DB.prepare("INSERT INTO fms_products(id,division,name,sku,description,image_url,unit,price_paise,base_weight_grams,price_ready,stock_qty,is_active) VALUES(?,?,?,?,?,?,?,?,?,?,?,1)").bind(productId,division,name,sku,description,image_url||null,unit,price,weight,d.price_ready?1:0,stock).run()}catch(e){return json({error:e.message.includes("UNIQUE")?"This SKU already exists. Use a unique SKU.":e.message},409)}
   return json({ok:true,id:productId});
  }
  const productMatch=path.startsWith("/api/fms/products/") ? [null, path.slice("/api/fms/products/".length).split("/")[0]] : null;
@@ -560,10 +561,10 @@ export async function handleFmsCommerce(request,env,path,session){
   let d;try{d=await request.json()}catch{return json({error:"Invalid JSON"},400)}
   const id=decodeURIComponent(productMatch[1]),existing=await env.DB.prepare("SELECT * FROM fms_products WHERE id=?").bind(id).first();
   if(!existing)return json({error:"Product not found"},404);
-  const division=safeText(d.division??existing.division,20).toLowerCase(),name=safeText(d.name??existing.name,120),sku=safeText(d.sku??existing.sku,40).toUpperCase(),unit=safeText(d.unit??existing.unit,12).toLowerCase(),description=safeText(d.description??existing.description,1000);
+  const division=safeText(d.division??existing.division,20).toLowerCase(),name=safeText(d.name??existing.name,120),sku=safeText(d.sku??existing.sku,40).toUpperCase(),unit=safeText(d.unit??existing.unit,12).toLowerCase(),description=safeText(d.description??existing.description,1000),image_url=String(d.image_url??existing.image_url??"").slice(0,650000);
   const weight=Math.floor(Number(d.base_weight_grams??existing.base_weight_grams)),price=Math.round(Number(d.price_rupees??(Number(existing.price_paise)/100))*100),stock=Math.floor(Number(d.stock_qty??existing.stock_qty));
-  if(!["masala","garments"].includes(division)||!name||!sku||!["g","piece"].includes(unit)||!Number.isInteger(weight)||weight<1||weight>5000||!Number.isSafeInteger(price)||price<0||price>100000000||!Number.isInteger(stock)||stock<0||stock>1000000)return json({error:"Invalid product details."},400);
-  try{await env.DB.prepare("UPDATE fms_products SET division=?,name=?,sku=?,description=?,unit=?,price_paise=?,base_weight_grams=?,price_ready=?,stock_qty=?,is_active=? WHERE id=?").bind(division,name,sku,description,unit,price,weight,d.price_ready===undefined?existing.price_ready:(d.price_ready?1:0),stock,d.is_active===undefined?existing.is_active:(d.is_active?1:0),id).run()}catch(e){return json({error:e.message.includes("UNIQUE")?"This SKU already exists.":e.message},409)}
+  if(!["masala","garments"].includes(division)||!name||!sku||!["g","piece"].includes(unit)||!Number.isInteger(weight)||weight<1||weight>5000||!Number.isSafeInteger(price)||price<0||price>100000000||!Number.isInteger(stock)||stock<0||stock>1000000||!validProductImage(image_url))return json({error:"Invalid product details or image."},400);
+  try{await env.DB.prepare("UPDATE fms_products SET division=?,name=?,sku=?,description=?,image_url=?,unit=?,price_paise=?,base_weight_grams=?,price_ready=?,stock_qty=?,is_active=? WHERE id=?").bind(division,name,sku,description,image_url||null,unit,price,weight,d.price_ready===undefined?existing.price_ready:(d.price_ready?1:0),stock,d.is_active===undefined?existing.is_active:(d.is_active?1:0),id).run()}catch(e){return json({error:e.message.includes("UNIQUE")?"This SKU already exists.":e.message},409)}
   return json({ok:true,id});
  }
 
