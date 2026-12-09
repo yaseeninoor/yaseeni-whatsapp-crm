@@ -240,7 +240,9 @@ async function sendInvoiceWhatsApp(env,order,pdf){
  const form=new FormData();form.set("messaging_product","whatsapp");form.set("type","application/pdf");form.set("file",new Blob([pdf],{type:"application/pdf"}),"invoice-"+order.reference+".pdf");
  const upload=await fetch("https://graph.facebook.com/"+version+"/"+numberId+"/media",{method:"POST",headers:{"Authorization":"Bearer "+token},body:form});
  const media=await upload.json().catch(()=>({}));if(!upload.ok||!media.id)throw new Error(media.error?.message||"Invoice upload failed");
- const sent=await fetch("https://graph.facebook.com/"+version+"/"+numberId+"/messages",{method:"POST",headers:{"Authorization":"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify({messaging_product:"whatsapp",to:order.customer_phone.replace(/\D/g,""),type:"document",document:{id:media.id,filename:"FMStore-Invoice-"+order.reference+".pdf",caption:"Your FMStore invoice. Reference: "+order.reference}})});
+ const to=whatsappNumber(order.customer_phone);
+ const messagePayload=env.FMS_INVOICE_TEMPLATE_NAME?{messaging_product:"whatsapp",to,type:"template",template:{name:env.FMS_INVOICE_TEMPLATE_NAME,language:{code:env.FMS_WHATSAPP_TEMPLATE_LANGUAGE||"en"},components:[{type:"header",parameters:[{type:"document",document:{id:media.id,filename:"FMStore-Invoice-"+order.reference+".pdf"}}]},{type:"body",parameters:[{type:"text",text:order.reference}]}]}}:{messaging_product:"whatsapp",to,type:"document",document:{id:media.id,filename:"FMStore-Invoice-"+order.reference+".pdf",caption:"Your FMStore invoice. Reference: "+order.reference}};
+ const sent=await fetch("https://graph.facebook.com/"+version+"/"+numberId+"/messages",{method:"POST",headers:{"Authorization":"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify(messagePayload)});
  const data=await sent.json().catch(()=>({}));if(!sent.ok)throw new Error(data.error?.message||"Invoice WhatsApp delivery failed");return {messageId:data.messages?.[0]?.id||null,accepted:true};
 }
 
