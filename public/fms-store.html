@@ -14,7 +14,7 @@
 <p class="small" style="text-align:center;margin:18px">Payments are processed by Razorpay. Your cart and customer account are protected by secure sessions.</p>
 </main>
 <div class="modal" id="welcomeModal"><div class="modalbox"><div class="logo">FM ANU NOOR</div><h2>Welcome to FMStore</h2><p class="muted">Shop as a guest or sign in to save your orders, cart and shopping history across devices.</p><button id="continueGuest" style="width:100%;margin-top:8px">Continue as Guest</button><button class="secondary" id="welcomeLogin" style="width:100%;margin-top:9px">Login / Create Account</button></div></div>
-<div class="modal hidden" id="loginModal"><div class="modalbox"><button class="close" id="closeLogin">Close</button><div class="logo">FM ANU NOOR</div><h2>My FMStore Account</h2><p class="muted">Verify your mobile number or email with a one-time code. No password needed.</p><div class="tabrow"><button class="active" id="phoneTab">Phone</button><button class="secondary" id="emailTab">Email</button></div><div class="field"><label id="identifierLabel">Phone number with country code</label><input id="identifier" placeholder="+91 9876543210" autocomplete="tel"></div><div class="field"><label>Your name (new customers)</label><input id="loginName" placeholder="Full name" autocomplete="name"></div><button id="sendOtp" style="width:100%">Send verification code</button><div class="field hidden" id="otpField"><label>6-digit verification code</label><input id="otp" inputmode="numeric" maxlength="6" placeholder="Enter code"></div><button id="verifyOtp" class="hidden" style="width:100%">Verify & Sign In</button><div class="notice hidden" id="loginStatus" aria-live="polite"></div><div id="accountArea" class="hidden"><div class="notice success" id="accountSummary"></div><h3>My recent orders</h3><div id="myOrders"></div><button class="secondary" id="logout" style="width:100%;margin-top:12px">Sign out</button></div></div></div>
+<div class="modal hidden" id="loginModal"><div class="modalbox"><button class="close" id="closeLogin">Close</button><div class="logo">FM ANU NOOR</div><h2>My FMStore Account</h2><p class="muted">Verify your mobile number or email with a one-time code. No password needed.</p><div id="googleButton" style="margin:16px 0 8px;min-height:44px;display:flex;justify-content:center"></div><div id="googleSetupNote" class="small" style="margin-bottom:14px;text-align:center">Sign in securely with your Google account.</div><div class="tabrow"><button class="active" id="phoneTab">Phone</button><button class="secondary" id="emailTab">Email</button></div><div class="field"><label id="identifierLabel">Phone number with country code</label><input id="identifier" placeholder="+91 9876543210" autocomplete="tel"></div><div class="field"><label>Your name (new customers)</label><input id="loginName" placeholder="Full name" autocomplete="name"></div><button id="sendOtp" style="width:100%">Send verification code</button><div class="field hidden" id="otpField"><label>6-digit verification code</label><input id="otp" inputmode="numeric" maxlength="6" placeholder="Enter code"></div><button id="verifyOtp" class="hidden" style="width:100%">Verify & Sign In</button><div class="notice hidden" id="loginStatus" aria-live="polite"></div><div id="accountArea" class="hidden"><div class="notice success" id="accountSummary"></div><h3>My recent orders</h3><div id="myOrders"></div><button class="secondary" id="logout" style="width:100%;margin-top:12px">Sign out</button></div></div></div>
 <script>
 const $=id=>document.getElementById(id);let products=[],cartItems=[],selectedOrder=null,customer=null,loginChannel="phone",otpSent=false;
 const fmt=p=>"₹"+(Number(p||0)/100).toFixed(2);
@@ -33,7 +33,41 @@ async function load(){const d=await api("/api/fms/catalog");products=d.products|
 function showAccount(){ $("accountSummary").textContent="Signed in as "+(customer.fullName||customer.phone||customer.email||"FMStore customer");$("accountArea").classList.remove("hidden");$("identifier").value=customer.phone||customer.email||"";loadOrders()}
 async function loadOrders(){try{const d=await api("/api/fms/customer/orders");const host=$("myOrders");host.replaceChildren();(d.orders||[]).forEach(o=>{const row=document.createElement("div");row.className="orderline";const left=document.createElement("div");left.innerHTML="";const title=document.createElement("strong");title.textContent=o.reference;const meta=document.createElement("div");meta.className="muted";meta.textContent=o.created_at+" · "+o.status;left.append(title,meta);const right=document.createElement("strong");right.textContent=fmt(o.total_paise);row.append(left,right);host.append(row)});if(!host.children.length)host.textContent="No orders yet."}catch(e){$("myOrders").textContent=e.message}}
 async function renderRecent(){try{const d=await api("/api/fms/customer/recent");const host=$("recentList");host.replaceChildren();const seen=new Set();(d.activity||[]).forEach(a=>{const value=a.event_type==="search"?"Search: "+a.query_text:(products.find(p=>p.id===a.product_id)?.name||"Viewed product");if(!value||seen.has(value))return;seen.add(value);const tag=document.createElement("span");tag.className="pill";tag.style.margin="4px";tag.textContent=value;host.append(tag)});if(!host.children.length)host.textContent="No recent activity yet."}catch{}}
-function openLogin(){ $("loginModal").classList.remove("hidden");$("accountArea").classList.toggle("hidden",!customer);if(customer)showAccount()}
+async function googleCredential(response){
+ try{
+  setStatus("loginStatus","Verifying your Google account…");
+  const result=await api("/api/fms/customer/google",{credential:response.credential,guestId});
+  customer=result.customer;
+  const server=await api("/api/fms/cart?guestId="+encodeURIComponent(guestId));
+  cartItems=server.items||cartItems;saveLocal();renderProducts();renderRecent();showAccount();
+  setStatus("loginStatus","Signed in with Google. Your guest cart and orders are linked to your account.");
+ }catch(e){setStatus("loginStatus",e.message,true)}
+}
+async function initGoogleLogin(){
+ const host=$("googleButton"),note=$("googleSetupNote");
+ try{
+  const config=await api("/api/fms/customer/google/config");
+  if(!config.clientId){note.textContent="Google sign-in setup is pending: add GOOGLE_CLIENT_ID in Cloudflare Worker variables.";return}
+  if(!window.google?.accounts?.id){
+   if(!document.getElementById("fms-google-identity")){
+    const script=document.createElement("script");script.id="fms-google-identity";script.src="https://accounts.google.com/gsi/client";script.async=true;script.defer=true;
+    script.onload=()=>renderGoogleButton(config.clientId);script.onerror=()=>{note.textContent="Google sign-in could not load. Check your internet connection."};document.head.append(script);
+   }else{
+    const wait=()=>{if(window.google?.accounts?.id)renderGoogleButton(config.clientId);else setTimeout(wait,250)};wait();
+   }
+   return;
+  }
+  renderGoogleButton(config.clientId);
+ }catch(e){note.textContent="Google sign-in setup is not available yet."}
+}
+function renderGoogleButton(clientId){
+ const host=$("googleButton");if(!host||!window.google?.accounts?.id)return;
+ host.replaceChildren();
+ window.google.accounts.id.initialize({client_id:clientId,callback:googleCredential,auto_select:false,cancel_on_tap_outside:true});
+ window.google.accounts.id.renderButton(host,{type:"standard",theme:"outline",size:"large",shape:"rectangular",text:"continue_with",width:350,logo_alignment:"left"});
+ $("googleSetupNote").textContent="Your Google password is never shared with FMStore.";
+}
+function openLogin(){ $("loginModal").classList.remove("hidden");$("accountArea").classList.toggle("hidden",!customer);initGoogleLogin();if(customer)showAccount()}
 $("accountBtn").onclick=openLogin;$("cartJump").onclick=()=>$("cartSection").scrollIntoView({behavior:"smooth"});$("division").addEventListener("change",renderProducts);$("search").addEventListener("input",()=>{renderProducts();const q=$("search").value.trim();if(q.length>=2)trackActivity("search",{query:q})});$("clearCart").onclick=()=>{cartItems=[];persistCart();renderProducts()};$("continueGuest").onclick=()=>{$("welcomeModal").classList.add("hidden")};$("welcomeLogin").onclick=()=>{$("welcomeModal").classList.add("hidden");openLogin()};$("closeLogin").onclick=()=>$("loginModal").classList.add("hidden");
 $("phoneTab").onclick=()=>{loginChannel="phone";$("phoneTab").classList.add("active");$("emailTab").classList.remove("active");$("identifierLabel").textContent="Phone number with country code";$("identifier").placeholder="+91 9876543210";$("identifier").value="";$("identifier").type="tel"};
 $("emailTab").onclick=()=>{loginChannel="email";$("emailTab").classList.add("active");$("phoneTab").classList.remove("active");$("identifierLabel").textContent="Email address";$("identifier").placeholder="you@example.com";$("identifier").value="";$("identifier").type="email"};
