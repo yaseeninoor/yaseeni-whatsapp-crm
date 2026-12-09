@@ -438,7 +438,7 @@ export async function handleFmsCommerce(request,env,path,session){
  }
  const detailMatch=path.match(/^\/api\/fms\/orders\/([^/]+)$/);
  if(detailMatch&&request.method==="GET"){
-  if(!session)return json({error:"Sign in required"},401);
+  if(!session||!["owner","admin"].includes(session.role))return json({error:"Admin login required"},401);
   const order=await getOrder(env,decodeURIComponent(detailMatch[1]));if(!order)return json({error:"Order not found"},404);
   const {results:items}=await env.DB.prepare("SELECT product_name,sku,unit,quantity,weight_grams,unit_price_paise,line_total_paise FROM fms_order_items WHERE order_id=? ORDER BY rowid").bind(order.id).all();
   const {results:events}=await env.DB.prepare("SELECT event_type,payment_id,created_at FROM fms_payment_events WHERE order_id=? ORDER BY created_at DESC").bind(order.id).all();
@@ -446,7 +446,7 @@ export async function handleFmsCommerce(request,env,path,session){
  }
  const statusMatch=path.match(/^\/api\/fms\/orders\/([^/]+)\/status$/);
  if(statusMatch&&request.method==="PATCH"){
-  if(!session)return json({error:"Sign in required"},401);
+  if(!session||!["owner","admin"].includes(session.role))return json({error:"Admin login required"},401);
   let data;try{data=await request.json()}catch{return json({error:"Invalid JSON"},400)}
   const allowed=["new","confirmed","processing","shipped","delivered","cancelled","pending_payment","payment_link_failed"];
   if(!allowed.includes(String(data.status)))return json({error:"Invalid order status"},400);
@@ -524,13 +524,13 @@ export async function handleFmsCommerce(request,env,path,session){
  }
  const shareMatch=path.match(/^\/api\/fms\/orders\/([^/]+)\/send-invoice$/);
  if(shareMatch&&request.method==="POST"){
-  if(!session)return json({error:"Sign in required"},401);
+  if(!session||!["owner","admin"].includes(session.role))return json({error:"Admin login required"},401);
   const order=await getOrder(env,decodeURIComponent(shareMatch[1]));if(!order)return json({error:"Order not found"},404);
   try{const {lines}=await invoiceLines(env,order),pdf=await makePdf(lines);await sendInvoiceWhatsApp(env,order,pdf);return json({ok:true,reference:order.reference});}
   catch(e){return json({error:e.message},502)}
  }
  if(path==="/api/fms/orders"&&request.method==="GET"){
-  if(!session)return json({error:"Sign in required"},401);
+  if(!session||!["owner","admin"].includes(session.role))return json({error:"Admin login required"},401);
   const search=String(url.searchParams.get("search")||"").trim().slice(0,100);
   const payment=String(url.searchParams.get("payment")||"").trim();
   const limit=Math.min(500,Math.max(1,Number(url.searchParams.get("limit")||200)));
@@ -541,7 +541,7 @@ export async function handleFmsCommerce(request,env,path,session){
   const {results}=await env.DB.prepare("SELECT id,reference,invoice_number,customer_name,customer_phone,customer_address,division,subtotal_paise,total_paise,currency,status,payment_status,razorpay_order_id,razorpay_payment_id,source,created_at,updated_at FROM fms_orders "+where+" ORDER BY created_at DESC LIMIT ? OFFSET ?").bind(...args,limit,offset).all();
   return json({orders:results,total:Number(total?.total||0),limit,offset,retention:"Invoice records are retained in D1."});
  }
- const orderStatusMatch=path.match(/^\\/api\\/fms\\/orders\\/([^/]+)\\/status$/);
+ const orderStatusMatch=path.match(/^\/api\/fms\/orders\/([^/]+)\/status$/);
   if(orderStatusMatch&&request.method==="PATCH"){
    if(!session||!["owner","admin"].includes(session.role))return json({error:"Admin login required"},401);
    let d;try{d=await request.json()}catch{return json({error:"Invalid JSON"},400)}
@@ -556,11 +556,11 @@ export async function handleFmsCommerce(request,env,path,session){
    return json({ok:true,reference:order.reference,status});
   }
   if(path==="/api/fms/products"&&request.method==="GET"){
-  if(!session)return json({error:"Sign in required"},401);
+  if(!session||!["owner","admin"].includes(session.role))return json({error:"Admin login required"},401);
   const {results}=await env.DB.prepare("SELECT * FROM fms_products ORDER BY division,name").all();return json({products:results});
  }
  if(path==="/api/fms/products"&&request.method==="POST"){
-  if(!session)return json({error:"Sign in required"},401);
+  if(!session||!["owner","admin"].includes(session.role))return json({error:"Admin login required"},401);
   let d;try{d=await request.json()}catch{return json({error:"Invalid JSON"},400)}
   const division=safeText(d.division,20).toLowerCase(),name=safeText(d.name,120),sku=safeText(d.sku,40).toUpperCase(),unit=safeText(d.unit,12).toLowerCase(),description=safeText(d.description,1000),image_url=String(d.image_url||"").slice(0,650000);
   const weight=Math.floor(Number(d.base_weight_grams||500)),price=Math.round(Number(d.price_rupees||0)*100),stock=Math.floor(Number(d.stock_qty||0));
@@ -571,7 +571,7 @@ export async function handleFmsCommerce(request,env,path,session){
  }
  const productMatch=path.startsWith("/api/fms/products/") ? [null, path.slice("/api/fms/products/".length).split("/")[0]] : null;
  if(productMatch&&request.method==="PATCH"){
-  if(!session)return json({error:"Sign in required"},401);
+  if(!session||!["owner","admin"].includes(session.role))return json({error:"Admin login required"},401);
   let d;try{d=await request.json()}catch{return json({error:"Invalid JSON"},400)}
   const id=decodeURIComponent(productMatch[1]),existing=await env.DB.prepare("SELECT * FROM fms_products WHERE id=?").bind(id).first();
   if(!existing)return json({error:"Product not found"},404);
