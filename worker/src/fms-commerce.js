@@ -64,7 +64,7 @@ async function getTamilFont(){
  })();
  return tamilFontPromise;
 }
-async function await makePdf(lines){
+async function makePdf(lines){
  const pdf=await PDFDocument.create();pdf.registerFontkit(fontkit);
  const font=await pdf.embedFont(await getTamilFont(),{subset:true});
  const logoBytes=Uint8Array.from(atob(FMSTORE_LOGO_JPEG_B64),c=>c.charCodeAt(0));
