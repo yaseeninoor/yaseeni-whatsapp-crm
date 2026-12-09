@@ -1,7 +1,6 @@
 import regeneratorRuntime from "regenerator-runtime";
 globalThis.regeneratorRuntime = regeneratorRuntime;
 import { PDFDocument, rgb } from "pdf-lib";
-import fontkit from "@pdf-lib/fontkit";
 const enc = new TextEncoder();
 const json = (data,status=200)=>new Response(JSON.stringify(data),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store"}});
 const uid = (p)=>p+"_"+crypto.randomUUID();
@@ -67,6 +66,10 @@ async function getTamilFont(){
  return tamilFontPromise;
 }
 async function makePdf(lines){
+ // Initialise the runtime before loading fontkit: its bundled font parser may reference regeneratorRuntime during module evaluation.
+ globalThis.regeneratorRuntime = regeneratorRuntime;
+ const fontkitModule = await import("@pdf-lib/fontkit");
+ const fontkit = fontkitModule.default || fontkitModule;
  const pdf=await PDFDocument.create();pdf.registerFontkit(fontkit);
  const font=await pdf.embedFont(await getTamilFont(),{subset:true});
  const green=rgb(.055,.24,.18),gold=rgb(.80,.61,.28),cream=rgb(.97,.95,.89),ink=rgb(.13,.18,.15),muted=rgb(.35,.40,.36),pale=rgb(.92,.95,.91),white=rgb(1,1,1);
