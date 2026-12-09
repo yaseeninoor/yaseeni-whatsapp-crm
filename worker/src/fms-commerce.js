@@ -54,7 +54,7 @@ async function hmacHex(secret,message){
  const key=await crypto.subtle.importKey("raw",enc.encode(secret),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
  return [...new Uint8Array(await crypto.subtle.sign("HMAC",key,enc.encode(message)))].map(x=>x.toString(16).padStart(2,"0")).join("");
 }
-const FMSTORE_LOGO_JPEG_B64 = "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";
+
 let tamilFontPromise;
 async function getTamilFont(){
  if(!tamilFontPromise)tamilFontPromise=(async()=>{
@@ -67,11 +67,9 @@ async function getTamilFont(){
 async function makePdf(lines){
  const pdf=await PDFDocument.create();pdf.registerFontkit(fontkit);
  const font=await pdf.embedFont(await getTamilFont(),{subset:true});
- const logoBytes=Uint8Array.from(atob(FMSTORE_LOGO_JPEG_B64),c=>c.charCodeAt(0));
- const logo=await pdf.embedJpg(logoBytes);
  const green=rgb(.055,.24,.18),gold=rgb(.80,.61,.28),cream=rgb(.97,.95,.89),ink=rgb(.13,.18,.15),muted=rgb(.35,.40,.36),pale=rgb(.92,.95,.91),white=rgb(1,1,1);
  let page,y;
- const addPage=()=>{page=pdf.addPage([595.28,841.89]);y=page.getHeight();page.drawRectangle({x:0,y:y-142,width:595.28,height:142,color:green});page.drawRectangle({x:0,y:y-149,width:595.28,height:7,color:gold});page.drawImage(logo,{x:34,y:y-126,width:105,height:105});page.drawText("FM ANU NOOR",{x:154,y:y-55,size:25,font,color:white});page.drawText("SPICES & GARMENTS",{x:156,y:y-79,size:12,font,color:cream});page.drawText("noor@yaseenis.com  |  wa.yaseenis.com",{x:156,y:y-101,size:9,font,color:white});y-=174;page.drawRectangle({x:28,y:30,width:539,height:1,color:gold});page.drawText("FM ANU NOOR  •  நன்றி! மீண்டும் வருக",{x:34,y:15,size:9,font,color:green})};
+ const addPage=()=>{page=pdf.addPage([595.28,841.89]);y=page.getHeight();page.drawRectangle({x:0,y:y-142,width:595.28,height:142,color:green});page.drawRectangle({x:0,y:y-149,width:595.28,height:7,color:gold});page.drawCircle({x:86,y:y-73,size:49,color:cream,borderColor:gold,borderWidth:2});page.drawText("FM",{x:57,y:y-83,size:31,font,color:green});page.drawText("FM ANU NOOR",{x:154,y:y-55,size:25,font,color:white});page.drawText("SPICES & GARMENTS",{x:156,y:y-79,size:12,font,color:cream});page.drawText("noor@yaseenis.com  |  wa.yaseenis.com",{x:156,y:y-101,size:9,font,color:white});y-=174;page.drawRectangle({x:28,y:30,width:539,height:1,color:gold});page.drawText("FM ANU NOOR  •  நன்றி! மீண்டும் வருக",{x:34,y:15,size:9,font,color:green})};
  const measure=(s,size)=>font.widthOfTextAtSize(String(s),size);
  const wrap=(s,size,maxWidth)=>{const words=String(s??"").split(/\s+/);const out=[];let line="";for(const word of words){const test=line?line+" "+word:word;if(measure(test,size)>maxWidth&&line){out.push(line);line=word}else line=test}if(line)out.push(line);return out};
  const get=(prefix)=>lines.find(v=>v.startsWith(prefix+"|"))?.split("|").slice(1).join("|")||"—";
@@ -273,8 +271,9 @@ export async function handleFmsCommerce(request,env,path,session){
  const invoiceMatch=path.match(/^\/api\/fms\/orders\/([^/]+)\/invoice$/);
  if(invoiceMatch&&request.method==="GET"){
   const order=await getOrder(env,decodeURIComponent(invoiceMatch[1]));if(!order)return json({error:"Order not found"},404);
-  const {lines}=await invoiceLines(env,order),pdf=await makePdf(lines);
-  return new Response(pdf,{headers:{"content-type":"application/pdf","content-disposition":'attachment; filename="FMStore-'+order.reference+'.pdf"',"cache-control":"no-store"}});
+  try{const {lines}=await invoiceLines(env,order),pdf=await makePdf(lines);
+  return new Response(pdf,{headers:{"content-type":"application/pdf","content-disposition":'inline; filename="FMStore-'+order.reference+'.pdf"',"cache-control":"no-store"}});
+  }catch(e){console.error("FMStore invoice PDF generation failed",e);return json({error:"Invoice PDF generation failed",detail:String(e?.message||e)},502)}
  }
  const shareMatch=path.match(/^\/api\/fms\/orders\/([^/]+)\/send-invoice$/);
  if(shareMatch&&request.method==="POST"){
