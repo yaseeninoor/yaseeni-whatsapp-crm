@@ -2,8 +2,8 @@
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#123b2d"><meta name="description" content="Shop FM ANU NOOR masalas and spices.">
-<title>FM ANU NOOR | Online Shopping</title>
+<meta name="theme-color" content="#123c2a"><meta name="description" content="FM ANU NOOR — freshly prepared masalas, traditional blends and everyday essentials, packed with care and delivered across India. Order online or get help on WhatsApp.">
+<title>FM ANU NOOR | Masalas &amp; Spices from Our Kitchen</title>
 
 <style>
 :root{--forest:#123b2d;--green:#176b4d;--gold:#d2a65b;--cream:#f5f6f4;--paper:#fff;--ink:#172b22;--muted:#68776f;--line:#e6e9e6;--danger:#a33b32;--shadow:0 5px 20px #132e2010}
@@ -268,22 +268,412 @@ html{background:var(--fms-bg);scroll-padding-top:90px}body{background:var(--fms-
 #homeShowcases .showcase-block,.panel{background:var(--fms-card)!important;color:#f4f4f4!important;border:1px solid var(--fms-line)!important;border-radius:18px!important;box-shadow:none!important}.showcase-head h2,.sectionhead h2,.cartpanel h2,.fms-track h2{color:#fff!important}.showcase-head span,.hint,.sku,.subtext,.addhint{color:#aaa!important}.showcase-row .product,#catalog .product{background:#242424!important;color:#eee!important;border:1px solid #393939!important;border-radius:20px!important;padding:10px!important;overflow:hidden}.product h3{color:#f3f3f3!important;font-size:16px!important}.product-visual{background:#fff!important;border-radius:14px!important;overflow:hidden}.product-visual img{object-fit:contain!important}.price{color:#ff6b75!important;font-size:21px!important}.product label{color:#ddd!important}.weightrow input,.weightrow select,.qtyline input,.field input,.field textarea,.field select{background:#292929!important;color:#fff!important;border:1px solid #4b4b4b!important;border-radius:10px!important}.add-to-cart,.primary{background:var(--fms-red)!important;color:#fff!important;border:0!important;border-radius:12px!important;font-weight:800!important}.secondary{background:#333!important;color:#fff!important;border:1px solid #555!important}.cartempty,.cartitem,.grand{color:#eee!important}.grand strong{color:#ff6b75!important}.mobilebar{background:#292929!important;border-top:1px solid #444!important}.mobilebar button{color:#eee!important}.mobilebar button.active{background:#444!important}.mobilebar button span{color:#ff8294!important}.footer{color:#aaa!important}.footer a{color:#ff8294!important}.account-box{background:#292929!important;color:#fff!important;border:1px solid #444!important}.account-box .hint{color:#bbb!important}.account-box h2,.account-box h3{color:#fff!important}.notice{background:#343434!important;color:#fff!important}.notice.error{background:#4b2525!important}
 @media(max-width:650px){.headinner{min-height:68px!important;padding:8px 12px!important}.brandmark{width:36px;height:36px}.brandname{font-size:14px}.brandtag{font-size:9px}.headactions{gap:12px!important}.headactions .supportlabel{display:none}.shell{padding:12px!important}.aparna-hero{min-height:190px;padding:20px 16px;margin-bottom:18px}.aparna-hero h1{font-size:25px;max-width:270px}.aparna-hero p{font-size:12px;max-width:245px}.aparna-hero-art{font-size:34px;flex-direction:column;gap:0;opacity:.9}.aparna-search{margin:20px 2px 42px!important;height:54px!important}.aparna-search input{font-size:16px!important;padding-left:18px!important}.aparna-search button{width:48px;font-size:25px!important}.aparna-section-title{margin-bottom:22px}.aparna-section-title h2{font-size:23px}.aparna-section-title>a{font-size:12px;padding:10px 15px}.aparna-category-grid{gap:24px 8px}.aparna-category-grid a{font-size:13px;line-height:1.3;gap:9px}.aparna-category-grid a span{width:min(26vw,112px);border-width:4px;font-size:42px}.catalog{grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:10px!important}#catalog .product{padding:9px!important;border-radius:19px!important}#catalog .product-visual{height:150px!important;min-height:150px!important;max-height:150px!important}#catalog .product h3{font-size:14px!important;min-height:40px}.price{font-size:19px!important}.product-controls{gap:7px}.add-to-cart{font-size:13px!important;padding:12px 7px!important}.panel{padding:12px!important}}
 @media(min-width:900px){.aparna-category-grid{grid-template-columns:repeat(6,minmax(0,1fr));gap:28px 18px}.aparna-category-grid a span{width:120px}.aparna-hero{min-height:300px}}
+
+/* ============================================================
+   FM ANU NOOR — signature identity (final layer, 2026)
+   A Tamil home-kitchen storefront: deep leaf green, turmeric,
+   chilli red and warm cream paper, with arch-shaped product
+   visuals. This layer intentionally overrides every earlier
+   marketplace-inspired layer above; markup, IDs and behaviour
+   are unchanged.
+   ============================================================ */
+:root{
+  --anu-leaf:#123c2a; --anu-leaf-2:#1c5a3c; --anu-leaf-soft:#e7efe2;
+  --anu-turmeric:#df9f27; --anu-turmeric-soft:#f7e8c8;
+  --anu-chilli:#b23a2a; --anu-chilli-soft:#f9e3dc;
+  --anu-cream:#faf3e1; --anu-paper:#fffdf6; --anu-ink:#26301f;
+  --anu-muted:#5f6c57; --anu-line:#e6d9bd; --anu-wa:#128c4a;
+  --anu-serif:Georgia,"Times New Roman",serif;
+  --anu-sans:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+  --forest:var(--anu-leaf); --green:var(--anu-leaf-2); --gold:var(--anu-turmeric);
+  --cream:var(--anu-cream); --paper:var(--anu-paper); --ink:var(--anu-ink);
+  --muted:var(--anu-muted); --line:var(--anu-line);
+}
+html{background:var(--anu-cream);scroll-padding-top:96px}
+body{background-color:var(--anu-cream)!important;color:var(--anu-ink)!important;
+  font-family:var(--anu-sans)!important;padding-bottom:88px!important;
+  background-image:radial-gradient(#eadfc2 1px,transparent 1.1px);
+  background-size:22px 22px}
+.hidden{display:none!important}
+::selection{background:var(--anu-turmeric-soft)}
+a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,
+textarea:focus-visible,summary:focus-visible{
+  outline:3px solid var(--anu-turmeric);outline-offset:2px;border-radius:6px}
+h1,h2,h3{font-family:var(--anu-serif)}
+.hint,.sku,.subtext,.addhint,.field-hint{color:var(--anu-muted)!important}
+
+/* Header */
+.shophead{background:linear-gradient(115deg,#0d2f20,var(--anu-leaf) 55%,#17492f)!important;
+  color:#fdf8ea!important;border-bottom:3px solid var(--anu-turmeric)!important;
+  box-shadow:0 4px 18px #123c2a33!important}
+.headinner{max-width:1240px!important;min-height:72px;padding:10px 18px!important;gap:14px!important}
+.brand{gap:11px!important}
+.brand .brandmark{background:var(--anu-turmeric)!important;color:var(--anu-leaf)!important;
+  border:2px solid #f3d38a!important;border-radius:999px 999px 14px 14px!important;
+  font-family:var(--anu-serif)!important;font-weight:700!important}
+.brand .store-logo{background:var(--anu-paper)!important;border-radius:999px 999px 14px 14px!important}
+.brandname{font-family:var(--anu-serif)!important;color:#fdf8ea!important;letter-spacing:.05em!important}
+.brandtag{color:#ecc97e!important;letter-spacing:.14em!important}
+.headactions{gap:9px!important}
+.headaction,.account-action{color:#fdf8ea!important;border-radius:999px!important;
+  padding:8px 13px!important;font-weight:700!important;white-space:nowrap}
+.account-action{border:1px solid #fdf8ea66!important;background:transparent!important}
+.headactions a[href*="wa.me"]{background:var(--anu-wa)!important;color:#fff!important}
+.headactions a[href="#cart"]{border:1px solid #fdf8ea66}
+.cartcount{background:var(--anu-turmeric)!important;color:var(--anu-leaf)!important;font-weight:800}
+
+/* Category bar + delivery strip */
+.categorybar{background:var(--anu-paper)!important;border-bottom:1px solid var(--anu-line)!important}
+.categoryinner{max-width:1240px!important;padding:8px 18px!important;gap:8px!important}
+.catlink{color:var(--anu-leaf)!important;border:1px solid var(--anu-line);
+  border-radius:999px!important;padding:7px 15px!important;font-weight:700!important;background:#fff}
+.catlink.active,.catlink:hover{background:var(--anu-leaf)!important;color:#fdf8ea!important;border-color:var(--anu-leaf)}
+.fms-delivery{max-width:1204px;margin:14px auto 0!important;background:var(--anu-turmeric-soft)!important;
+  border:1px solid #ecd29c!important;color:#6b4d12!important;border-radius:999px!important;
+  padding:9px 18px!important;font-size:13px!important}
+@media(max-width:1270px){.fms-delivery{margin-left:18px!important;margin-right:18px!important}}
+
+/* Layout */
+.shell{max-width:1240px!important;padding:18px!important}
+.layout{gap:18px!important;margin-top:18px!important}
+
+/* Hero */
+.aparna-hero{min-height:264px;border-radius:30px!important;margin-bottom:16px!important;
+  padding:clamp(24px,4vw,44px)!important;color:#fdf8ea!important;isolation:isolate;
+  background:
+    radial-gradient(circle at 88% 12%,#df9f2755,transparent 34%),
+    radial-gradient(circle at 70% 110%,#b23a2a44,transparent 40%),
+    linear-gradient(118deg,#0d2f20 0%,var(--anu-leaf) 52%,#1d5c3a 100%)!important;
+  box-shadow:0 14px 34px #123c2a2e}
+.aparna-hero::before{content:"";position:absolute;z-index:-1;right:6%;top:26px;width:190px;height:300px;
+  border:2px solid #ecc97e55;border-radius:999px 999px 24px 24px}
+.aparna-hero::after{content:"";position:absolute;z-index:-1;right:calc(6% + 26px);top:52px;width:138px;height:250px;
+  border:1.5px solid #fdf8ea33;border-radius:999px 999px 20px 20px}
+.aparna-hero-copy>span{color:#ecc97e!important;letter-spacing:.18em!important;font-size:11px!important}
+.aparna-hero h1{font-family:var(--anu-serif)!important;font-weight:600!important;
+  font-size:clamp(32px,4.6vw,50px)!important;line-height:1.08!important;color:#fdf8ea!important;margin:12px 0 6px!important}
+.anu-hero-tamil{font-size:clamp(15px,2vw,19px);color:#f3d38a;margin:0 0 12px;font-weight:600}
+.aparna-hero p{color:#e9e4cd!important;font-size:15px;max-width:520px}
+.anu-hero-ctas{display:flex;flex-wrap:wrap;gap:10px;margin-top:20px}
+.aparna-shop-link{background:var(--anu-turmeric)!important;color:var(--anu-leaf)!important;
+  border-radius:999px!important;padding:13px 22px!important;font-size:14px!important;
+  box-shadow:0 6px 16px #00000033}
+.aparna-shop-link:hover{background:#edaf3a!important}
+.anu-wa-link{display:inline-flex;align-items:center;gap:8px;padding:12px 20px;border-radius:999px;
+  border:1.5px solid #fdf8ea88;color:#fdf8ea;font-weight:800;font-size:14px;background:#ffffff14}
+.anu-wa-link:hover{background:#ffffff26}
+.aparna-hero-art{gap:14px!important;filter:none!important;font-size:clamp(40px,6vw,64px)!important}
+.aparna-hero-art span{display:grid;place-items:center;width:clamp(76px,10vw,112px);aspect-ratio:.78;
+  border-radius:999px 999px 20px 20px;border:2px solid #ecc97e88;background:#fdf8ea14}
+.aparna-hero-art span:nth-child(2){background:#df9f2733;transform:translateY(14px)}
+.aparna-hero-art span:nth-child(3){background:#b23a2a2e}
+
+/* Story strip (home only) */
+.anu-story{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:0 0 16px}
+body[data-fms-page="categories"] .anu-story,body[data-fms-page="cart"] .anu-story,
+body[data-fms-page="account"] .anu-story,body[data-fms-page="help"] .anu-story{display:none!important}
+.anu-story-item{display:flex;gap:12px;align-items:center;background:var(--anu-paper);
+  border:1px solid var(--anu-line);border-radius:20px;padding:14px 16px;color:var(--anu-ink);
+  box-shadow:0 3px 12px #6b4d120d;min-width:0}
+.anu-story-icon{flex:0 0 auto;display:grid;place-items:center;width:46px;height:56px;font-size:23px;
+  border-radius:999px 999px 14px 14px;background:var(--anu-leaf-soft);border:1.5px solid #cfdec4}
+.anu-story-item:nth-child(2) .anu-story-icon{background:var(--anu-turmeric-soft);border-color:#ecd29c}
+.anu-story-wa .anu-story-icon{background:#dcf2e4;border-color:#a9d8bc}
+.anu-story-item strong{display:block;font-family:var(--anu-serif);font-size:15px;color:var(--anu-leaf)}
+.anu-story-item small{display:block;color:var(--anu-muted);font-size:12px;line-height:1.4;margin-top:2px}
+
+/* Search */
+.aparna-search{height:56px!important;margin:4px 0 26px!important;background:#fff!important;
+  border:2px solid var(--anu-leaf)!important;border-radius:999px!important;
+  box-shadow:0 6px 18px #123c2a14;overflow:hidden}
+.aparna-search input{background:transparent!important;color:var(--anu-ink)!important;
+  padding:0 22px!important;font-size:16px!important;min-width:0}
+.aparna-search input::placeholder{color:#8a947f!important}
+.aparna-search button{width:58px!important;background:var(--anu-leaf)!important;color:#fdf8ea!important;
+  border-radius:999px!important;margin:4px!important;font-size:24px!important}
+.aparna-search button:hover{background:var(--anu-leaf-2)!important}
+
+/* Section headings */
+.aparna-categories{margin-bottom:30px!important}
+.aparna-section-title{margin-bottom:18px!important}
+.aparna-section-title h2{font-family:var(--anu-serif)!important;font-weight:600!important;
+  color:var(--anu-leaf)!important;font-size:clamp(24px,3vw,32px)!important}
+.aparna-section-title h2 em{font-style:italic!important;color:var(--anu-chilli)!important}
+.aparna-section-title>a{background:transparent!important;color:var(--anu-leaf)!important;
+  border:1.5px solid var(--anu-leaf);border-radius:999px!important;padding:9px 18px!important}
+.aparna-section-title>a:hover{background:var(--anu-leaf)!important;color:#fdf8ea!important}
+.fms-home-title{font-family:var(--anu-serif)!important;color:var(--anu-leaf)!important;font-size:22px!important}
+.showcase-head h2,.sectionhead h2,.cartpanel h2,.fms-track h2{
+  font-family:var(--anu-serif)!important;font-weight:600!important;color:var(--anu-leaf)!important}
+.showcase-head span{color:var(--anu-chilli)!important;font-weight:700;text-transform:uppercase;
+  letter-spacing:.08em;font-size:10px!important}
+
+/* Category tiles: arch windows onto the shelf */
+.aparna-category-grid{gap:20px 16px!important}
+.aparna-category-grid a{color:var(--anu-ink)!important;font-weight:700!important;gap:10px!important}
+.aparna-category-grid a span{border:2px solid var(--anu-line)!important;overflow:hidden;
+  border-radius:999px 999px 22px 22px!important;aspect-ratio:.86!important;
+  background:linear-gradient(170deg,#fff8e6,var(--anu-turmeric-soft))!important;
+  box-shadow:0 6px 16px #6b4d1214!important}
+.aparna-category-grid a:nth-child(3n+2) span{background:linear-gradient(170deg,#f2f7ec,var(--anu-leaf-soft))!important}
+.aparna-category-grid a:nth-child(3n) span{background:linear-gradient(170deg,#fdf0e9,var(--anu-chilli-soft))!important}
+.aparna-category-grid a span img{width:100%;height:100%;object-fit:cover;display:block}
+.aparna-category-grid a:hover span{border-color:var(--anu-turmeric)!important}
+
+/* Panels + product cards */
+#homeShowcases .showcase-block,.panel{background:var(--anu-paper)!important;color:var(--anu-ink)!important;
+  border:1px solid var(--anu-line)!important;border-radius:24px!important;
+  box-shadow:0 6px 20px #6b4d120f!important}
+.showcase-block{padding:16px!important}
+.home-showcases{gap:14px!important;margin-bottom:18px!important}
+.product{background:#fff!important;color:var(--anu-ink)!important;
+  border:1px solid var(--anu-line)!important;border-radius:22px!important;
+  box-shadow:0 3px 12px #6b4d120d!important;transition:transform .18s,box-shadow .18s,border-color .18s}
+.product:hover{transform:translateY(-3px);border-color:var(--anu-turmeric)!important;
+  box-shadow:0 12px 24px #6b4d121c!important}
+.product-visual{background:linear-gradient(175deg,#fff9ea,#f6ecd2)!important;
+  border:1.5px solid #efe0ba;border-radius:999px 999px 18px 18px!important;overflow:hidden!important}
+.product h3{font-family:var(--anu-serif)!important;font-weight:600!important;
+  color:var(--anu-ink)!important;font-size:15px!important;line-height:1.3}
+.price{color:var(--anu-chilli)!important;font-weight:800!important}
+.product label,.field label{color:#4c5a45!important;font-weight:700!important}
+.fms-fav{border-color:var(--anu-line)!important;color:#8a947f!important;background:#fff!important}
+.fms-fav.is-fav{color:var(--anu-chilli)!important;border-color:#eec0b4!important;background:#fdf0e9!important}
+.showcase-view{background:var(--anu-leaf-soft)!important;color:var(--anu-leaf)!important;
+  border-radius:999px!important;padding:9px!important;font-weight:800!important}
+.fms-reco-card{background:var(--anu-paper)!important;border:1px solid var(--anu-line)!important;
+  border-radius:20px!important;color:var(--anu-leaf)!important;box-shadow:0 3px 12px #6b4d120d!important}
+.fms-reco-card small{color:var(--anu-muted)!important}
+.fms-reco-card .reco-img{background:var(--anu-turmeric-soft)!important;
+  border-radius:999px 999px 16px 16px!important}
+
+/* Buttons + inputs */
+.add-to-cart{background:var(--anu-turmeric)!important;color:var(--anu-leaf)!important;
+  border:0!important;border-radius:999px!important;font-weight:800!important;
+  box-shadow:0 4px 12px #df9f2740!important}
+.add-to-cart:hover{background:#edaf3a!important}
+.add-to-cart.added{background:var(--anu-leaf-soft)!important;color:var(--anu-leaf-2)!important}
+.primary{background:var(--anu-leaf)!important;color:#fdf8ea!important;border:0!important;
+  border-radius:999px!important;font-weight:800!important;padding:13px 18px!important}
+.primary:hover{background:var(--anu-leaf-2)!important}
+.primary:disabled{opacity:.45}
+.secondary{background:#fff!important;color:var(--anu-leaf)!important;
+  border:1.5px solid var(--anu-line)!important;border-radius:999px!important;font-weight:700!important}
+.secondary:hover{border-color:var(--anu-turmeric)!important}
+input,select,textarea{color:var(--anu-ink)!important}
+.weightrow input,.weightrow select,.qtyline input,.field input,.field textarea,.field select,
+.track-fields input,.saved-address-field select,.saved-address-actions input,
+.product-controls input,.admin-product input{
+  background:#fff!important;color:var(--anu-ink)!important;
+  border:1.5px solid #d8c9a4!important;border-radius:12px!important}
+input::placeholder,textarea::placeholder{color:#98a18c!important}
+.qty-picker button{background:var(--anu-cream)!important;color:var(--anu-leaf)!important;
+  border:1.5px solid var(--anu-line)!important;border-radius:999px!important}
+.qty-picker button.selected{background:var(--anu-leaf)!important;color:#fdf8ea!important;
+  border-color:var(--anu-leaf)!important}
+.pending{background:var(--anu-turmeric-soft)!important;color:#7a5510!important;border-radius:12px!important}
+.notice{background:var(--anu-leaf-soft)!important;color:var(--anu-leaf)!important;border-radius:14px!important}
+.notice.error{background:var(--anu-chilli-soft)!important;color:#8c2b1e!important}
+.badge{background:var(--anu-leaf-soft)!important;color:var(--anu-leaf-2)!important}
+
+/* Cart + checkout */
+.cartpanel{border-top:5px solid var(--anu-turmeric)!important}
+.cartempty,.cartitem,.grand{color:var(--anu-ink)!important}
+.cartitem{border-bottom:1px dashed var(--anu-line)!important}
+.cartitem small{color:var(--anu-muted)!important}
+.cart-qty button{background:#fff!important;border:1.5px solid var(--anu-line)!important;color:var(--anu-leaf)!important}
+.cart-qty .cart-remove{color:var(--anu-chilli)!important;background:transparent!important;border:0!important}
+.cart-line-total{color:var(--anu-leaf)!important;font-weight:800}
+.grand strong{color:var(--anu-chilli)!important}
+.lineprice{color:var(--anu-leaf-2)!important}
+.checkout-details{background:#fffaf0!important;border:1px solid var(--anu-line)!important;border-radius:18px!important}
+.checkout-details>summary{color:var(--anu-leaf)!important;font-family:var(--anu-serif);font-size:16px!important}
+.checkout-details>summary:after{color:var(--anu-chilli)!important}
+#invoice{color:var(--anu-leaf-2)!important}
+
+/* Track order */
+.fms-track{margin-top:18px}
+.track-fields .primary{width:auto}
+
+/* Footer / support */
+.footer{background:linear-gradient(160deg,#0d2f20,var(--anu-leaf))!important;color:#e9e4cd!important;
+  border:0!important;border-radius:26px!important;padding:22px!important;margin-top:18px!important;text-align:left}
+.footer a{color:#ecc97e!important;font-weight:700}
+.footer-top strong{font-family:var(--anu-serif);color:#fdf8ea!important;font-size:17px}
+.footer-links{border-bottom:1px solid #fdf8ea2e!important}
+.footer-info{border-bottom:1px solid #fdf8ea2e!important;border-top:0!important}
+.footer-info>summary{color:#fdf8ea!important}
+.footer-info>summary:after{color:#ecc97e!important}
+.footer-info p,.footer-info details{color:#d8dfc9!important}
+.fms-footer small{color:#b9c4a6!important}
+
+/* Account */
+.account-modal{background:#0d2f20cc!important}
+.account-box{background:var(--anu-paper)!important;color:var(--anu-ink)!important;
+  border:1px solid var(--anu-line)!important;border-top:6px solid var(--anu-turmeric)!important;
+  border-radius:26px!important;box-shadow:0 24px 60px #0d2f2055!important}
+.account-box h2,.account-box h3{color:var(--anu-leaf)!important}
+.account-box .eyebrow{color:var(--anu-chilli)!important;letter-spacing:.16em;font-weight:800;font-size:11px}
+.account-box .hint{color:var(--anu-muted)!important}
+.fms-account-links button{background:#fff!important;border:1.5px solid var(--anu-line)!important;
+  border-radius:16px!important;color:var(--anu-leaf)!important;font-weight:700!important}
+.fms-account-links button:hover{border-color:var(--anu-turmeric)!important}
+.fms-account-links button span{color:var(--anu-muted)!important}
+.fms-order-row{background:#fff!important;border:1px solid var(--anu-line)!important;border-radius:16px!important;color:var(--anu-ink)}
+.fms-order-top strong:last-child{color:var(--anu-chilli)!important}
+.fms-order-payment.is-paid{color:var(--anu-leaf-2)!important}
+.fms-order-payment.is-pending{color:#946200!important}
+body[data-fms-page="account"] #accountModal .account-box{border:1px solid var(--anu-line)!important;
+  border-top:6px solid var(--anu-turmeric)!important;border-radius:26px!important}
+
+/* Bottom mobile bar */
+.mobilebar{background:linear-gradient(180deg,#17492f,var(--anu-leaf))!important;
+  border-top:2px solid var(--anu-turmeric)!important;box-shadow:0 -6px 20px #123c2a33!important;
+  padding:6px 6px calc(6px + env(safe-area-inset-bottom))!important}
+.mobilebar button{color:#e9e4cd!important;border-radius:14px!important;font-family:var(--anu-sans)!important}
+.mobilebar button span{color:#ecc97e!important}
+.mobilebar button.active{background:var(--anu-turmeric)!important;color:var(--anu-leaf)!important}
+.mobilebar button.active span{color:var(--anu-leaf)!important}
+.mobilebar button b{background:var(--anu-chilli)!important;color:#fff!important}
+
+/* Small screens */
+@media(max-width:650px){
+  .shell{padding:12px!important}
+  .headinner{min-height:64px;padding:8px 12px!important;gap:8px!important}
+  .brand{gap:8px!important}
+  .brand .brandmark{width:40px!important;height:44px!important;font-size:15px!important}
+  .brand .store-logo{width:44px!important;height:44px!important}
+  .brandname{font-size:14px!important}
+  .brandtag{font-size:8px!important}
+  .headactions{gap:6px!important}
+  .headaction,.account-action{padding:7px 9px!important;font-size:12px!important}
+  .headactions .supportlabel{display:none!important}
+  .fms-delivery{margin:10px 12px 0!important;font-size:12px!important;padding:8px 14px!important}
+  .categoryinner{padding:7px 12px!important}
+  .aparna-hero{min-height:0;padding:24px 20px!important;border-radius:24px!important;
+    flex-direction:column;align-items:flex-start!important;gap:18px}
+  .aparna-hero::before{right:-40px;top:18px;width:150px;height:230px}
+  .aparna-hero::after{right:-14px;top:40px;width:108px;height:190px}
+  .aparna-hero h1{font-size:31px!important}
+  .aparna-hero p{font-size:14px}
+  .aparna-hero-art{font-size:34px!important;gap:10px!important}
+  .aparna-hero-art span{width:62px}
+  .anu-story{gap:8px}
+  .anu-story-item{flex-direction:column;align-items:flex-start;gap:8px;padding:12px;border-radius:18px}
+  .anu-story-icon{width:40px;height:48px;font-size:20px}
+  .anu-story-item strong{font-size:13px}
+  .anu-story-item small{font-size:11px}
+  .aparna-search{height:52px!important;margin-bottom:22px!important}
+  .aparna-search input{padding:0 16px!important}
+  .aparna-search button{width:50px!important}
+  .aparna-category-grid{gap:16px 8px!important}
+  .aparna-category-grid a{font-size:12.5px!important}
+  .aparna-category-grid a span{width:min(25vw,104px)!important;border-width:1.5px!important}
+  .showcase-block{padding:13px!important}
+  .panel{padding:14px!important;border-radius:20px!important}
+  .catalog{gap:10px!important}
+  #catalog .product{padding:10px!important;border-radius:19px!important}
+  .product h3{font-size:13.5px!important}
+  .footer{padding:18px!important;border-radius:22px!important}
+  .track-fields{grid-template-columns:1fr!important}
+  .track-fields .primary{width:100%}
+}
+@media(max-width:430px){
+  .brandtag{display:none!important}
+  .headactions a[href="#cart"] span:nth-child(2){display:none!important}
+  .account-action{font-size:11px!important;padding:7px 8px!important}
+  .brandname{font-size:13px!important}
+}
+@media(prefers-reduced-motion:reduce){
+  .product,.aparna-category-grid a span{transition:none!important}
+  html{scroll-behavior:auto}
+}
+
+
+/* Shopping-first tuning: search, categories and products lead;
+   the story strip supports shopping instead of burying it. */
+.shell{padding-top:14px!important}
+.aparna-hero{min-height:228px;padding:clamp(22px,3.4vw,36px)!important;margin-bottom:14px!important}
+.anu-hero-ctas{margin-top:16px}
+.aparna-search{position:sticky;top:86px;z-index:40;height:58px!important;margin:2px 0 14px!important}
+.anu-story{margin:0 0 20px;gap:10px}
+.anu-story-item{padding:11px 14px;border-radius:18px}
+.anu-story-icon{width:40px;height:48px;font-size:20px}
+.aparna-categories{margin-bottom:24px!important}
+.aparna-section-title{margin-bottom:14px!important}
+.headactions a[href="#cart"]{background:var(--anu-turmeric)!important;color:var(--anu-leaf)!important;border-color:transparent!important}
+.headactions a[href="#cart"] .cartcount{background:var(--anu-leaf)!important;color:#fdf8ea!important}
+.price{font-size:20px!important}
+#catalog .product h3{min-height:40px}
+.add-to-cart{min-height:46px;font-size:14px!important;padding:12px 10px!important}
+.showcase-view{min-height:42px;font-size:12px!important}
+.qty-picker button{height:40px!important;font-size:14px!important}
+.product-controls input{min-height:44px;font-size:15px}
+.showcase-row .product{flex-basis:156px;width:156px}
+.checkout-fields .primary,.track-fields .primary{min-height:52px;font-size:16px!important}
+.mobilebar button[data-page="cart"]{font-size:11px}
+@media(min-width:800px){.showcase-row .product{flex-basis:178px;width:178px}}
+@media(max-width:650px){
+  .aparna-hero{padding:20px 18px!important;gap:14px}
+  .aparna-hero h1{font-size:29px!important}
+  .anu-hero-tamil{font-size:14.5px;margin-bottom:8px}
+  .aparna-hero-art span{width:54px}
+  .aparna-shop-link,.anu-wa-link{padding:12px 18px!important;font-size:13.5px!important}
+  .aparna-search{top:76px;height:54px!important;margin-bottom:12px!important}
+  .anu-story{gap:7px;margin-bottom:18px}
+  .anu-story-item{padding:10px;gap:7px}
+  .anu-story-icon{width:34px;height:42px;font-size:17px}
+  .anu-story-item strong{font-size:12.5px}
+  .anu-story-item small{font-size:10.5px}
+  .aparna-category-grid a span{width:min(23vw,96px)!important}
+  .price{font-size:18px!important}
+}
+
+
+.aparna-hero-art{flex-direction:row!important;align-items:center}
+@media(max-width:650px){.aparna-hero-art{flex-direction:row!important}}
+
+/* Specificity fixes vs earlier dark layer */
+#catalog .product,.showcase-row .product{background:#fff!important;color:var(--anu-ink)!important;
+  border:1px solid var(--anu-line)!important;border-radius:22px!important}
+#catalog .product-visual,.showcase-row .product-visual{
+  background:linear-gradient(175deg,#fff9ea,#f6ecd2)!important;
+  border-radius:999px 999px 18px 18px!important}
+#catalog .product h3,.showcase-row .product h3{color:var(--anu-ink)!important}
+#catalog .product label,.showcase-row .product label{color:#4c5a45!important}
+
+/* Shopping-first subpages: basket/account/help open straight to the task */
+body[data-fms-page="cart"] .aparna-hero,body[data-fms-page="cart"] .aparna-categories,
+body[data-fms-page="account"] .aparna-hero,body[data-fms-page="account"] .aparna-categories,
+body[data-fms-page="help"] .aparna-hero,body[data-fms-page="help"] .aparna-categories,
+body[data-fms-page="categories"] .aparna-hero{display:none!important}
+@media(max-width:430px){
+  .headinner{padding:8px 10px!important;gap:6px!important}
+  .brand{gap:7px!important;min-width:0!important}
+  .brand .brandmark{width:34px!important;height:38px!important;font-size:13px!important}
+  .brand .store-logo{width:38px!important;height:38px!important}
+  .brandname{font-size:11.5px!important;white-space:nowrap}
+  .headactions{gap:5px!important}
+  .headaction,.account-action{padding:7px 8px!important;font-size:10.5px!important}
+  .aparna-shop-link,.anu-wa-link{padding:11px 14px!important;font-size:13px!important}
+  .anu-hero-ctas{gap:8px}
+}
 </style>
 </head>
 <body>
 <header class="shophead"><div class="headinner">
-<a class="brand" href="/"><img id="storeLogo" class="store-logo hidden" alt="FM ANU NOOR logo"><div class="brandmark" id="storeBrandMark">AN</div><div><div class="brandname">FM ANU NOOR</div><div class="brandtag">MASALAS & SPICES</div></div></a>
+<a class="brand" href="/"><img id="storeLogo" class="store-logo hidden" alt="FM ANU NOOR logo"><div class="brandmark" id="storeBrandMark">AN</div><div><div class="brandname">FM ANU NOOR</div><div class="brandtag">MASALAS · மசாலா</div></div></a>
 <div class="headactions"><button class="headaction account-action" id="accountBtn" type="button" style="border:1px solid #ffffff70;background:transparent;border-radius:9px;padding:8px 11px;cursor:pointer">👤 <span id="accountLabel">Google Sign in</span></button><a class="headaction" href="https://wa.me/919360752255"><span>☏</span><span class="supportlabel">Support</span></a><a class="headaction" href="#cart"><span>🛒</span><span>Cart</span><span class="cartcount" id="headerCartCount">0</span></a></div>
 </div></header>
 <nav class="categorybar"><div class="categoryinner"><a class="catlink active" href="#catalog">All products</a><a class="catlink" href="#catalog" id="navMasala">Masala & Spices</a><a class="catlink" href="#support">Customer support</a></div></nav>
 
 <div class="fms-delivery">📍 Delivering across India · <strong>FM ANU NOOR</strong> <span style="float:right">⌄</span></div>
 <main class="shell">
-<section class="aparna-hero" aria-label="FM ANU NOOR special offers"><div class="aparna-hero-copy"><span>FRESHLY PREPARED · NATURAL INGREDIENTS</span><h1>Bring home the taste of tradition</h1><p>Authentic masalas, traditional blends and everyday essentials — packed with care.</p><a href="#catalog" class="aparna-shop-link">SHOP PRODUCTS <b>→</b></a></div><div class="aparna-hero-art" aria-hidden="true"><span>🌶️</span><span>🫚</span><span>🌿</span></div></section>
-<form class="searchbar aparna-search" onsubmit="return false"><input id="productSearch" type="search" placeholder="Search products..." aria-label="Search products"><button type="button" id="searchBtn" aria-label="Search">⌕</button></form>
-<section class="aparna-categories" aria-label="Shop by category"><div class="aparna-section-title"><h2>Shop by <em>Category</em></h2><a href="#catalog" id="seeAllCategories">See All →</a></div><div class="aparna-category-grid" id="aparnaCategoryGrid"><p class="hint">Loading categories…</p></div></section>
-<section id="homeShowcases" class="home-showcases" aria-label="Product highlights"><section class="showcase-block"><div class="showcase-head"><h2>⭐ Popular picks</h2><span>Most purchased</span></div><div id="popularProducts" class="showcase-row"><p class="hint">Loading popular products…</p></div></section><section class="showcase-block"><div class="showcase-head"><h2>🆕 Recently added</h2><span>Fresh arrivals</span></div><div id="recentProducts" class="showcase-row"></div></section><section class="showcase-block"><div class="showcase-head"><h2>❤️ Your favourites</h2><span>Saved items</span></div><div id="favoriteProducts" class="showcase-row"><p class="hint">Tap ♡ on a product to save it here.</p></div></section></section>
-<section id="homeExplore" style="margin:0 0 14px"><h2 class="fms-home-title">Explore FM ANU NOOR</h2><div class="fms-reco">
+<section class="aparna-hero" aria-label="FM ANU NOOR — masalas and spices from our kitchen"><div class="aparna-hero-copy"><span>FRESHLY PREPARED · NATURAL INGREDIENTS</span><h1>From our kitchen<br>to yours</h1><p class="anu-hero-tamil" lang="ta">எங்கள் சமையலறையிலிருந்து, உங்கள் வீட்டிற்கு</p><p>Authentic masalas, traditional blends and everyday essentials — packed with care, and delivered across India.</p><div class="anu-hero-ctas"><a href="#catalog" class="aparna-shop-link">Shop the shelf <b>→</b></a><a href="https://wa.me/919360752255" class="anu-wa-link">💬 WhatsApp us</a></div></div><div class="aparna-hero-art" aria-hidden="true"><span>🌶️</span><span>🫚</span><span>🌿</span></div></section><form class="searchbar aparna-search" onsubmit="return false"><input id="productSearch" type="search" placeholder="Search masalas &amp; spices…" aria-label="Search products"><button type="button" id="searchBtn" aria-label="Search">⌕</button></form>
+<section class="anu-story" aria-label="About FM ANU NOOR"><div class="anu-story-item"><span class="anu-story-icon" aria-hidden="true">🌿</span><div><strong>Freshly prepared</strong><small>Natural ingredients, traditional blends</small></div></div><div class="anu-story-item"><span class="anu-story-icon" aria-hidden="true">📦</span><div><strong>Packed with care</strong><small>Masalas &amp; everyday essentials, across India</small></div></div><a class="anu-story-item anu-story-wa" href="https://wa.me/919360752255"><span class="anu-story-icon" aria-hidden="true">💬</span><div><strong>Help on WhatsApp</strong><small>Questions about an order? Message us</small></div></a></section>
+<section class="aparna-categories" aria-label="Shop by category"><div class="aparna-section-title"><h2>Browse the <em>spice shelf</em></h2><a href="#catalog" id="seeAllCategories">See All →</a></div><div class="aparna-category-grid" id="aparnaCategoryGrid"><p class="hint">Loading categories…</p></div></section>
+<section id="homeShowcases" class="home-showcases" aria-label="Product highlights"><section class="showcase-block"><div class="showcase-head"><h2>Loved in our kitchens</h2><span>Most purchased</span></div><div id="popularProducts" class="showcase-row"><p class="hint">Loading popular products…</p></div></section><section class="showcase-block"><div class="showcase-head"><h2>Fresh from the packing table</h2><span>Fresh arrivals</span></div><div id="recentProducts" class="showcase-row"></div></section><section class="showcase-block"><div class="showcase-head"><h2>Your favourites</h2><span>Saved items</span></div><div id="favoriteProducts" class="showcase-row"><p class="hint">Tap ♡ on a product to save it here.</p></div></section></section>
+<section id="homeExplore" style="margin:0 0 14px"><h2 class="fms-home-title">More from our kitchen</h2><div class="fms-reco">
 <a class="fms-reco-card" href="#catalog" id="recoMasala"><div class="reco-img">🌶️</div>Masala & spices<small>Freshly packed favourites</small></a>
 
 <a class="fms-reco-card" href="#cart"><div class="reco-img">🛍️</div>Your basket<small>Review selected items</small></a>
@@ -291,16 +681,16 @@ html{background:var(--fms-bg);scroll-padding-top:90px}body{background:var(--fms-
 </div></section>
 
 <div class="layout">
-<section class="panel" id="products-section"><div class="sectionhead"><h2>Shop by category</h2><span class="hint">Select weight and quantity for masala products</span></div>
+<section class="panel" id="products-section"><div class="sectionhead"><h2>The full shelf</h2><span class="hint">Select weight and quantity for masala products</span></div>
 
 <div id="catalog" class="catalog"><p class="hint">Loading products…</p></div><div id="catalogStatus" class="notice hidden" role="status"></div>
 </section>
-<aside class="panel cartpanel" id="cart"><h2>Your shopping cart</h2><div class="hint">Review your selected items</div><div id="cartItems" class="cartempty">Your basket is empty. Add a product to begin.</div><div class="grand"><span>Grand total</span><strong id="total">₹0.00</strong></div>
+<aside class="panel cartpanel" id="cart"><h2>Your basket</h2><div class="hint">Review your selected items</div><div id="cartItems" class="cartempty">Your basket is empty. Add a product to begin.</div><div class="grand"><span>Grand total</span><strong id="total">₹0.00</strong></div>
 <div class="checkout"><details class="checkout-details" open><summary>Checkout · Delivery & payment</summary><div class="checkout-fields"><div class="field"><label for="name">Full name</label><input id="name" autocomplete="name" required placeholder="Enter customer name"></div><div class="field"><label for="phone">WhatsApp number</label><input id="phone" type="tel" inputmode="tel" autocomplete="tel" required placeholder="+91 98765 43210"></div><div class="field saved-address-field"><label for="savedAddressSelect">Saved delivery addresses</label><select id="savedAddressSelect"><option value="">Use a new address</option></select><div class="saved-address-actions"><input id="addressLabel" value="Home" maxlength="30" aria-label="Address label" placeholder="Home / Work"><button id="saveAddressBtn" type="button" class="secondary">Save address</button></div></div><div class="field"><label for="address">Delivery address</label><textarea id="address" rows="2" required autocomplete="street-address" autocapitalize="sentences" enterkeyhint="done" spellcheck="true" placeholder="House / door no., street, town, district, PIN code"></textarea><small class="field-hint">Enter the complete delivery address including PIN code.</small><small id="addressStatus" class="field-hint" aria-live="polite"></small></div><button id="place" class="primary" type="button" disabled>Continue to order</button></div><div id="status" class="notice hidden" aria-live="polite"></div><div id="paymentActions" class="hidden"><div id="orderInfo" class="notice"></div><button id="pay" class="primary" type="button" style="margin-top:10px">Pay securely · UPI / Cards</button><a id="invoice" class="hidden" href="#" style="display:block;margin-top:12px;color:var(--green);font-weight:700">Download PDF invoice</a></div></details></div>
 </aside></div>
 <section class="fms-track panel" id="track"><h2>Track your order</h2><p class="hint">Enter your order reference and checkout WhatsApp number.</p><div class="track-fields"><input id="trackRef" placeholder="Order reference"><input id="trackPhone" type="tel" placeholder="WhatsApp number"><button class="primary" id="trackBtn" type="button">Track order</button></div><div id="trackResult" class="notice hidden"></div></section><footer class="footer fms-footer" id="support"><div class="footer-top"><strong>FM ANU NOOR · Customer care</strong><a href="https://wa.me/919360752255">WhatsApp support</a><a href="mailto:noor@yaseenis.com">Email</a></div><div class="footer-links"><a href="#privacy">Privacy</a><a href="#faq">FAQ</a><a href="#contact">Contact</a><a href="#report">Report issue</a><a href="#track">Track order</a></div><details class="footer-info" id="privacy"><summary>Privacy policy</summary><p>We use customer details to process orders, arrange delivery, provide support and maintain order records. Google sign-in is optional. Personal order details are not displayed publicly. Contact support for account or information requests.</p></details><details class="footer-info" id="faq"><summary>Frequently asked questions</summary><details><summary>How can I pay?</summary><p>Secure checkout offers payment methods enabled for your order, including supported UPI apps, cards and net banking.</p></details><details><summary>How do I track my order?</summary><p>Use Track order above with your order reference and WhatsApp number.</p></details><details><summary>Can I pay for a pending order?</summary><p>Yes. Track the order and select Pay now. Payment is confirmed only after verification.</p></details><details><summary>How can I change or cancel?</summary><p>Contact support with your order reference. Changes depend on fulfilment status.</p></details></details><details class="footer-info" id="contact"><summary>Contact us</summary><p><a href="https://wa.me/919360752255">+91 93607 52255 · WhatsApp</a> · <a href="mailto:noor@yaseenis.com">noor@yaseenis.com</a></p></details><details class="footer-info" id="report"><summary>Report an issue</summary><p>For payment, delivery, product or account issues, <a href="https://wa.me/919360752255?text=FMStore%20issue%20report">message support</a> with your order reference.</p></details><small>© FM ANU NOOR · Prices and stock are subject to confirmation at checkout.</small></footer>
 </main>
-<div id="accountModal" class="account-modal hidden" role="dialog" aria-modal="true" aria-labelledby="accountTitle"><section class="account-box"><button id="closeAccount" class="secondary" type="button" style="float:right">Close</button><div class="eyebrow">FM ANU NOOR</div><h2 id="accountTitle">My FMStore Account</h2><p class="hint">Sign in with Google to save your cart, orders and shopping history across devices. Guest checkout is always available.</p><div id="googleButton" style="min-height:44px;margin:18px 0;display:flex;justify-content:center"></div><div id="accountStatus" class="notice hidden" role="status"></div><div class="fms-account-links" id="accountQuickLinks">
+<div id="accountModal" class="account-modal hidden" role="dialog" aria-modal="true" aria-labelledby="accountTitle"><section class="account-box"><button id="closeAccount" class="secondary" type="button" style="float:right">Close</button><div class="eyebrow">FM ANU NOOR</div><h2 id="accountTitle">My FM ANU NOOR account</h2><p class="hint">Sign in with Google to save your cart, orders and shopping history across devices. Guest checkout is always available.</p><div id="googleButton" style="min-height:44px;margin:18px 0;display:flex;justify-content:center"></div><div id="accountStatus" class="notice hidden" role="status"></div><div class="fms-account-links" id="accountQuickLinks">
 <button type="button" id="openOrders">Your orders<span>View your recent purchases</span></button>
 <button type="button" id="openShopping">Continue shopping<span>Browse FM ANU NOOR products</span></button>
 <button type="button" id="openHelp">Customer support<span>WhatsApp and email assistance</span></button>
@@ -395,7 +785,7 @@ let googleSdkPromise=null;async function loadGoogleSdk(){if(window.google?.accou
 let accountOpening=false;async function openAccount(){pageGo("account");if(accountOpening)return;accountOpening=true;try{await restoreCustomer();if(!customer)await initGoogle();}finally{accountOpening=false}} $("accountBtn").onclick=openAccount;
 $("closeAccount").onclick=()=>pageGo("home");
 $("signOut").onclick=async()=>{try{await api("/api/fms/customer/logout",{});customer=null;setCustomer(null);showAccountStatus("You have signed out. You can continue shopping as a guest.")}catch(e){showAccountStatus(e.message,true)}};
-$("shortcutMasala").onclick=()=>document.getElementById("products-section")?.scrollIntoView({behavior:"smooth"});$("recoMasala").onclick=()=>document.getElementById("products-section")?.scrollIntoView({behavior:"smooth"});$("shortcutAccount").onclick=(e)=>{e.preventDefault();openAccount()};$("openShopping").onclick=()=>pageGo("categories");$("openOrders").onclick=()=>{if(customer)loadMyOrders();else showAccountStatus("Sign in with Google to view your saved orders.")};$("openHelp").onclick=()=>window.open("https://wa.me/919360752255","_blank","noopener");$("openPrivacy").onclick=()=>showAccountStatus("Your account uses Google sign-in. You can sign out from this account window. Guest checkout remains available.");
+{const el=$("shortcutMasala");if(el)el.onclick=()=>document.getElementById("products-section")?.scrollIntoView({behavior:"smooth"});}$("recoMasala").onclick=()=>document.getElementById("products-section")?.scrollIntoView({behavior:"smooth"});{const el=$("shortcutAccount");if(el)el.onclick=(e)=>{e.preventDefault();openAccount()};}$("openShopping").onclick=()=>pageGo("categories");$("openOrders").onclick=()=>{if(customer)loadMyOrders();else showAccountStatus("Sign in with Google to view your saved orders.")};$("openHelp").onclick=()=>window.open("https://wa.me/919360752255","_blank","noopener");$("openPrivacy").onclick=()=>showAccountStatus("Your account uses Google sign-in. You can sign out from this account window. Guest checkout remains available.");
 async function trackOrder(){const host=$("trackResult");host.classList.remove("hidden");host.textContent="Checking your order…";try{const ref=$("trackRef").value.trim(),phone=$("trackPhone").value.trim();if(!ref||!phone)throw new Error("Enter both order reference and WhatsApp number.");const d=await api("/api/fms/track?reference="+encodeURIComponent(ref)+"&phone="+encodeURIComponent(phone));const o=d.order;host.replaceChildren();const title=document.createElement("strong");title.textContent=o.reference+" · "+fmt(o.total_paise);const status=document.createElement("div");status.className="track-status";status.textContent="Order: "+String(o.status||"").replaceAll("_"," ");const payment=document.createElement("p");payment.textContent="Payment: "+(o.payment_status==="paid"?"Paid ✓":"Pending payment");const date=document.createElement("p");date.textContent="Last updated: "+(o.updated_at||o.created_at||"");host.append(title,status,payment,date);if(o.payment_status!=="paid"&&o.status!=="cancelled"){const pay=document.createElement("button");pay.className="primary";pay.type="button";pay.textContent="Pay now · UPI / Cards";pay.addEventListener("click",()=>startHistoricalPayment(o));host.append(pay)}if(o.payment_status==="paid"){const invoice=document.createElement("a");invoice.href="/api/fms/orders/"+encodeURIComponent(o.id)+"/invoice";invoice.textContent="View invoice";invoice.style.display="block";host.append(invoice)}}catch(e){host.textContent=e.message}}$("trackBtn").addEventListener("click",trackOrder);
 async function loadAdminProducts(){const host=$("adminProducts"),status=$("adminStatus");status.classList.remove("hidden");status.textContent="Loading inventory…";host.replaceChildren();try{const d=await api("/api/fms/products");status.textContent="Inventory loaded. Prices are INR; stock is units/packs.";for(const p of d.products||[]){const row=document.createElement("div");row.className="admin-product";const name=document.createElement("strong");name.textContent=p.name+" · "+p.sku;const price=document.createElement("input");price.type="number";price.min="0";price.step="0.01";price.value=(Number(p.price_paise||0)/100).toFixed(2);const stock=document.createElement("input");stock.type="number";stock.min="0";stock.step="1";stock.value=String(p.stock_qty||0);const save=document.createElement("button");save.type="button";save.className="primary";save.textContent="Save";save.onclick=async()=>{try{save.disabled=true;await api("/api/fms/products/"+encodeURIComponent(p.id),{price_rupees:Number(price.value),stock_qty:Number(stock.value),price_ready:Number(price.value)>0});status.textContent=p.name+" updated.";await loadAdminProducts()}catch(e){status.textContent=e.message}finally{save.disabled=false}};row.append(name,price,stock,save);host.append(row)}}catch(e){status.textContent=e.message+" · Sign in to FMStore admin/CRM first."}}
 pageGo("home");
